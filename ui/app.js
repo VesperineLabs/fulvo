@@ -33,7 +33,7 @@ function sample(){
     newReq({parent:f,name:'1. Fazer login',method:'POST',url:SAMPLE+'/login',body:{type:'json',text:'{\n  "usuario": "teste",\n  "senha": "123"\n}',form:[],vars:''}}),
     newReq({parent:f,name:'2. Rota protegida',url:SAMPLE+'/privado'})];
 }
-let S,dataFile='',ui={side:'tree',tab:'params',rtab:'body',view:'pretty'};
+let S,dataFile='',sealed=false,ui={side:'tree',tab:'params',rtab:'body',view:'pretty'};
 const responses=new Map(),files=new Map(),running=new Map();
 function seed(){
   const f=uid(),a=newReq({parent:f,name:'Testar GET',url:'{{base_url}}/echo',params:[{k:'ola',v:'mundo',on:true}]});
@@ -651,7 +651,7 @@ function optDlg(){
   const o=S.opt,chk=(k,t)=>h('label',{class:'line'},h('input',{type:'checkbox',checked:o[k],onchange:e=>{o[k]=e.target.checked;save()}}),t);
   modal('Opções',themeField(),h('label',{class:'field'},'Limite (s)',h('input',{type:'number',min:0,max:3600,value:o.timeout,oninput:e=>{o.timeout=Math.min(3600,Math.max(0,Number(e.target.value)||0));save()}})),
     h('p',{class:'note'},'Zero desliga o limite de tempo.'),chk('follow','Seguir redirecionamentos'),chk('tls','Validar TLS (desligue para certificado autoassinado)'),
-    h('p',{class:'note',style:'overflow-wrap:anywhere'},'Tudo fica neste arquivo, sem criptografia: '+dataFile),
+    h('p',{class:'note',style:'overflow-wrap:anywhere'},(sealed?'Tudo fica neste arquivo, criptografado. A chave está no chaveiro do sistema: ':'Tudo fica neste arquivo, sem criptografia, porque o chaveiro do sistema não respondeu: ')+dataFile),
     h('div',{class:'line'},h('button',{class:'btn hot',onclick:closeDlg},'Pronto'),h('button',{class:'btn grow',onclick:async()=>{await call('clear_cookies');toast('Cookies apagados')}},'Limpar cookies'))).className='side';
 }
 
@@ -745,10 +745,14 @@ addEventListener('keydown',e=>{
   if(e.altKey&&e.code==='KeyN'&&!$('#dlg').open){e.preventDefault();create()}
   if(e.key==='Escape')$('.menu')?.remove();
 });
-(async()=>{
+async function start(){
+  const slow=setTimeout(()=>toast('Esperando o chaveiro do sistema. Se ele pedir a senha, pode digitar.'),1200);
   try{
     const d=await call('load_data');
-    dataFile=d.file;S=d.text?JSON.parse(d.text):seed();if(!d.text||upgrade(S))save();
+    dataFile=d.file;sealed=d.sealed;S=d.text?JSON.parse(d.text):seed();if(!d.text||upgrade(S))save();
     applyTheme();applyLayout();renderEnv();renderTree();renderReq();renderRes();
-  }catch(e){document.querySelector('main').replaceChildren(h('div',{class:'idle',style:'grid-column:1/-1'},h('strong',{},'Não consegui abrir seus dados'),String(e.message||e)))}
-})();
+    if(!sealed)toast('Seus dados estão sem criptografia: o chaveiro do sistema não respondeu. Detalhe: '+d.why);
+  }catch(e){document.querySelector('main').replaceChildren(h('div',{class:'idle',style:'grid-column:1/-1'},h('strong',{},'Não consegui abrir seus dados'),h('span',{},String(e.message||e)),h('button',{class:'btn hot',onclick:()=>location.reload()},'Tentar de novo')))}
+  finally{clearTimeout(slow)}
+}
+start();

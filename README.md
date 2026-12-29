@@ -1,7 +1,9 @@
 # Fulvo
 
 Cliente de API para desktop. Sem login, sem conta: tudo fica no seu computador, em `~/.fulvo/dados.json`.
-Tokens e senhas são gravados nesse arquivo sem criptografia, e entram também no arquivo exportado.
+O arquivo é criptografado, e a chave fica no chaveiro do sistema (GNOME Keyring, KWallet, Keychain ou Credential Manager).
+Sem um chaveiro disponível, o Fulvo grava sem criptografia e avisa. Se a chave for perdida, o arquivo não abre mais.
+O arquivo exportado não é criptografado e leva tokens e senhas.
 
 ## Token automático
 Rode o login, clique no valor do token na resposta e escolha a pasta. As requisições com "Herdar da pasta" passam a mandar o token,
@@ -25,4 +27,5 @@ O workflow `.github/workflows/build.yml` gera os três no GitHub: aba Actions, "
 - `ui/`: interface (HTML, CSS e JS puros)
 - `src-tauri/src/client.rs`: envio de requisições, cookies, redirecionamentos e tempos
 - `src-tauri/src/echo.rs`: alvo de teste em `localhost:4870/echo`
+- `src-tauri/src/vault.rs`: criptografia do arquivo de dados e chave no chaveiro
 - `src-tauri/src/main.rs`: janela, gravação dos dados e comandos

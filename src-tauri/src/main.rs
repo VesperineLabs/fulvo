@@ -2,6 +2,7 @@
 
 mod client;
 mod echo;
+mod vault;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
@@ -15,7 +16,16 @@ use tokio::sync::oneshot;
 struct App {
     jar: client::Jar,
     running: Mutex<HashMap<String, oneshot::Sender<()>>>,
-    saving: Mutex<()>,
+    store: Mutex<Store>,
+}
+
+/// Como gravar. Antes de os dados abrirem, nada pode ser gravado por cima deles.
+#[derive(Default)]
+enum Store {
+    #[default]
+    Closed,
+    Plain,
+    Sealed(vault::Key),
 }
 
 fn data_path() -> Result<PathBuf, String> {
@@ -42,8 +52,18 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     fs::rename(tmp, path)
 }
 
+/// Cifra, confere que dá para abrir de volta e só então substitui o arquivo.
+fn write_sealed(path: &Path, key: &vault::Key, text: &str) -> Result<(), String> {
+    let sealed = vault::seal(key, text)?;
+    if vault::open(key, &sealed)? != text {
+        return Err("A conferência da criptografia falhou.".into());
+    }
+    write_private(path, &sealed).map_err(|e| e.to_string())
+}
+
 #[tauri::command(async)]
-fn load_data() -> Result<Value, String> {
+fn load_data(app: State<'_, App>) -> Result<Value, String> {
+    let mut store = app.store.lock().unwrap_or_else(|e| e.into_inner());
     let path = data_path()?;
     let read = |p: &Path| match fs::read_to_string(p) {
         Ok(t) => Ok(Some(t)),
@@ -51,19 +71,44 @@ fn load_data() -> Result<Value, String> {
         Err(e) => Err(e.to_string()),
     };
     let mut text = read(&path)?;
+    let file = path.to_string_lossy();
+
+    if let Some(sealed) = text.as_deref().filter(|t| vault::is_sealed(t)) {
+        let key = vault::existing_key()
+            .map_err(|e| format!("Seus dados estão criptografados e o chaveiro do sistema não liberou a chave. Nada foi apagado. Desbloqueie o chaveiro e tente de novo. ({e})"))?
+            .ok_or_else(|| format!("Seus dados estão criptografados, mas a chave não está mais no chaveiro do sistema. Nada foi apagado: o arquivo continua em {file}."))?;
+        let plain = vault::open(&key, sealed).map_err(|e| format!("{e} Nada foi apagado: o arquivo continua em {file}."))?;
+        *store = Store::Sealed(key);
+        return Ok(json!({ "text": plain, "file": file, "sealed": true }));
+    }
+
     // O programa já se chamou Vórtice: na primeira abertura, aproveita os dados de lá sem mexer no arquivo antigo.
     if text.is_none() && std::env::var_os("FULVO_DATA").is_none() {
         if let Some(home) = dirs::home_dir() {
             text = read(&home.join(".vortice").join("dados.json"))?;
         }
     }
-    Ok(json!({ "text": text, "file": path.to_string_lossy() }))
+    // Arquivo de versão antiga: cifra agora. Sem chaveiro, segue como antes e a interface avisa.
+    let sealed = vault::key_or_create().and_then(|key| {
+        if let Some(t) = &text {
+            write_sealed(&path, &key, t)?;
+        }
+        Ok(key)
+    });
+    let why = sealed.as_ref().err().cloned();
+    *store = sealed.map_or(Store::Plain, Store::Sealed);
+    Ok(json!({ "text": text, "file": file, "sealed": why.is_none(), "why": why }))
 }
 
 #[tauri::command(async)]
 fn save_data(app: State<'_, App>, text: String) -> Result<(), String> {
-    let _guard = app.saving.lock().unwrap_or_else(|e| e.into_inner());
-    write_private(&data_path()?, &text).map_err(|e| e.to_string())
+    let store = app.store.lock().unwrap_or_else(|e| e.into_inner());
+    let path = data_path()?;
+    match &*store {
+        Store::Closed => Err("Os dados ainda não foram abertos.".into()),
+        Store::Plain => write_private(&path, &text).map_err(|e| e.to_string()),
+        Store::Sealed(key) => write_sealed(&path, key, &text),
+    }
 }
 
 #[tauri::command]

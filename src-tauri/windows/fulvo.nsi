@@ -18,10 +18,10 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
-VIProductVersion "0.4.0.0"
+VIProductVersion "0.5.0.0"
 VIAddVersionKey /LANG=1046 "ProductName" "Fulvo"
 VIAddVersionKey /LANG=1046 "FileDescription" "Instalador do Fulvo"
-VIAddVersionKey /LANG=1046 "FileVersion" "0.4.0"
+VIAddVersionKey /LANG=1046 "FileVersion" "0.5.0"
 VIAddVersionKey /LANG=1046 "LegalCopyright" ""
 
 Section
