@@ -1,0 +1,28 @@
+# Fulvo
+
+Cliente de API para desktop. Sem login, sem conta: tudo fica no seu computador, em `~/.fulvo/dados.json`.
+Tokens e senhas são gravados nesse arquivo sem criptografia, e entram também no arquivo exportado.
+
+## Token automático
+Rode o login, clique no valor do token na resposta e escolha a pasta. As requisições com "Herdar da pasta" passam a mandar o token,
+e o Fulvo refaz o login quando ele vence ou quando a API responde 401. O token fica só na memória, separado por ambiente.
+
+## Rodar em desenvolvimento
+Precisa de Rust, Node 20+ e dos [pré-requisitos do Tauri](https://tauri.app/start/prerequisites/).
+
+    npm install
+    npm run dev
+
+## Gerar o instalador
+    npm run build -- --bundles dmg    # Mac
+    npm run build -- --bundles nsis   # Windows
+    npm run build -- --bundles deb    # Ubuntu e Debian
+    npm run build -- --bundles rpm    # Fedora
+
+O workflow `.github/workflows/build.yml` gera os três no GitHub: aba Actions, "Instaladores", "Run workflow".
+
+## Onde fica cada coisa
+- `ui/`: interface (HTML, CSS e JS puros)
+- `src-tauri/src/client.rs`: envio de requisições, cookies, redirecionamentos e tempos
+- `src-tauri/src/echo.rs`: alvo de teste em `localhost:4870/echo`
+- `src-tauri/src/main.rs`: janela, gravação dos dados e comandos

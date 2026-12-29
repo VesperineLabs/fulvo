@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Fulvo
+Comment=Cliente de API local, sem login
+Exec={{exec}}
+Icon={{icon}}
+Categories=Development;
+Keywords=api;http;rest;curl;
+StartupWMClass=fulvo
+Terminal=false

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fulvo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="52 60 408 400" aria-hidden="true"><g transform="translate(0 -4)"><path d="M256 428 C200 404 128 372 76 302 C95 272 102 240 100 205 L102 88 C150 106 190 142 212 178 Q256 167 300 178 C322 142 362 106 410 88 L412 205 C410 240 417 272 436 302 C384 372 312 404 256 428Z" fill="currentColor" stroke="currentColor" stroke-width="22" stroke-linejoin="round"/><path d="M126 122 C152 137 173 160 187 187 C160 195 139 210 125 230Z" fill="var(--bg)" stroke="var(--bg)" stroke-width="10" stroke-linejoin="round"/><path d="M150 268 Q186 262 212 296 Q172 304 150 268Z" fill="var(--bg)" stroke="var(--bg)" stroke-width="12" stroke-linejoin="round"/><g transform="matrix(-1 0 0 1 512 0)"><path d="M126 122 C152 137 173 160 187 187 C160 195 139 210 125 230Z" fill="var(--bg)" stroke="var(--bg)" stroke-width="10" stroke-linejoin="round"/><path d="M150 268 Q186 262 212 296 Q172 304 150 268Z" fill="var(--bg)" stroke="var(--bg)" stroke-width="12" stroke-linejoin="round"/></g><path d="M222 388 Q256 374 290 388 Q286 420 256 434 Q226 420 222 388Z" fill="var(--bg)" stroke="var(--bg)" stroke-width="8" stroke-linejoin="round"/></g></svg>Fulvo</div>
+  <select id="env" aria-label="Ambiente ativo"></select>
+  <button class="btn" id="bEnv">Ambientes</button>
+  <button class="btn" id="bImp">Importar</button>
+  <button class="btn" id="bExp">Exportar</button>
+  <button class="btn" id="bOpt">Opções</button>
+</header>
+<main>
+  <section aria-label="Coleções">
+    <div class="side-tabs" role="tablist" id="sideTabs"></div>
+    <div class="side-tools"><input id="filter" placeholder="Filtrar" aria-label="Filtrar"></div>
+    <div class="side-new" id="sideNew"><button class="btn" id="bReq">Nova requisição</button><button class="btn" id="bDir">Nova pasta</button></div>
+    <div class="tree" id="tree"></div>
+  </section>
+  <section aria-label="Requisição" id="reqSec"></section>
+  <section aria-label="Resposta" id="resSec"></section>
+  <div class="split" id="spSide" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Largura das coleções" title="Arraste para ajustar. Dois cliques voltam ao padrão."></div>
+  <div class="split" id="spRes" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Divisão entre requisição e resposta" title="Arraste para ajustar. Dois cliques voltam ao padrão."></div>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
