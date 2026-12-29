@@ -125,7 +125,18 @@ pre{margin:0;font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywh
 .said{margin:0;padding:0 16px 12px;color:var(--ok);flex:none}
 div.saved{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;background:var(--deck);padding:8px 10px}
 .saved .from{color:var(--dim);font:12px var(--mono)}.saved .val{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono)}
-.said.lost{color:var(--warn)}
+.said.lost{color:var(--warn)}.said.failed{color:var(--bad)}
+.mk{width:16px;text-align:center;font-weight:600;flex:none}
+.check{display:grid;grid-template-columns:16px 150px minmax(0,1fr) 28px;gap:8px;align-items:start}
+.check>.mk,.check>.x{line-height:32px;height:32px}
+.args{display:flex;flex-wrap:wrap;gap:6px}.args input{flex:1 1 110px;min-width:0;font:13px var(--mono)}
+.sum{margin:0;font-size:16px;font-weight:600}
+.runs{overflow:auto;max-height:50vh;border:1px solid var(--line)}
+.run{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.run:last-child{border-bottom:0}.run.done{cursor:pointer}.run.done:hover{background:var(--raise)}
+.run .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run .why{flex-basis:100%;padding-left:26px;color:var(--bad);overflow-wrap:anywhere}
+.btn:disabled{opacity:.45;pointer-events:none}
 code{font:13px var(--mono);color:var(--ink)}
 .pane img{max-width:100%;align-self:flex-start}
 iframe{flex:1;border:0;background:#fff;width:100%;min-height:200px}

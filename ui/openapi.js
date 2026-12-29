@@ -154,8 +154,12 @@ function fromOpenApi(doc,{uid,newReq},source=''){
   }
   function all_(params,name){return params.find(p=>p.in==='path'&&p.name===name)}
   if(!reqs.length)throw new Error('Esse OpenAPI não tem nenhuma rota.');
-  const envs=bases.map((b,i)=>({id:uid(),name:bases.length>1?`${title} - ${b.name||i+1}`:title,vars:[pair('base_url',b.url),...[...known].map(([k,v])=>pair(k,v))]}));
-  return{items:[root,...dirs.values(),...reqs],envs,guessed};
+  // Variáveis sem valor conhecido entram marcadas, para só faltar preencher em Ambientes. As de autenticação vêm primeiro.
+  const auth=new Set(),route=new Set(),names=(set,...l)=>{for(const x of l)for(const m of String(x??'').matchAll(/\{\{([\w.-]+)\}\}/g))if(m[1]!=='base_url'&&!known.has(m[1]))set.add(m[1])};
+  for(const r of reqs){names(auth,r.auth.user,r.auth.pass,r.auth.value,...r.headers.map(p=>p.v),...r.params.map(p=>p.v));names(route,r.url)}
+  const blank=[...new Set([...auth,...(route.size<=40?route:[])])];
+  const envs=bases.map((b,i)=>({id:uid(),name:bases.length>1?`${title} - ${b.name||i+1}`:title,vars:[pair('base_url',b.url),...blank.map(k=>pair(k,'',true,{need:true})),...[...known].map(([k,v])=>pair(k,v))]}));
+  return{items:[root,...dirs.values(),...reqs],envs,guessed,blank:auth.size?[...auth]:[]};
 }
 const isOpenApi=d=>!!d&&typeof d==='object'&&(typeof d.openapi==='string'||d.swagger!=null)&&!Array.isArray(d);
 // Endereços onde as ferramentas comuns publicam o documento, a partir da página do Swagger.

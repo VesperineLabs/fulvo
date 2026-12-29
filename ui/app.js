@@ -64,7 +64,7 @@ const cur=()=>S.items.find(i=>i.id===S.active&&i.type==='req');
 
 /* ---------- variáveis ---------- */
 const VAR=/\{\{\s*(?:_\.)?([\w.-]+)\s*\}\}/g;
-function envMap(env){const e=S.envs.find(e=>e.id===env);return new Map((e?.vars||[]).filter(v=>v.on&&v.k).map(v=>[v.k,v.v]))}
+function envMap(env){const e=S.envs.find(e=>e.id===env);return new Map((e?.vars||[]).filter(v=>v.on&&v.k&&!(v.need&&v.v==='')).map(v=>[v.k,v.v]))}
 function sub(s,miss,env=S.env){
   const m=envMap(env);let out=String(s??'');
   for(let i=0;i<5;i++){const n=out.replace(VAR,(all,k)=>m.has(k)?m.get(k):all);if(n===out)break;out=n}
@@ -171,7 +171,7 @@ function pickScope(r,path,out){
 function tokenMenu(r,path,val,out,x,y){
   const d=folders(r)[0];
   const s=typeof val==='string';
-  popup([['Guardar em uma variável...',()=>saveVarDlg(r,'body',path,out)],s&&d&&['Usar como token de '+scopeName(d),()=>useToken(d,r,path,out)],s&&[d?'Usar como token de outra pasta...':'Usar como token...',()=>pickScope(r,path,out)],['Copiar valor',()=>copy(s?val:val.raw)]],x,y);
+  popup([['Guardar em uma variável...',()=>saveVarDlg(r,'body',path,out)],['Testar se o campo existe',()=>addCheck(r,{kind:'exists',path})],['Testar se é igual a este valor',()=>addCheck(r,{kind:'equals',path,value:s?val:val.raw})],s&&d&&['Usar como token de '+scopeName(d),()=>useToken(d,r,path,out)],s&&[d?'Usar como token de outra pasta...':'Usar como token...',()=>pickScope(r,path,out)],['Copiar valor',()=>copy(s?val:val.raw)]],x,y);
 }
 // Procura um campo com cara de token para oferecer o atalho.
 function findToken(o,path=[]){
@@ -266,9 +266,13 @@ async function send(){
   if(running.has(r.id)){running.get(r.id).abort();return}
   if(!r.url.trim()){toast('Digite uma URL primeiro');$('#url').focus();return}
   const env=S.env;
+  try{const p=build(r,{env});if(p.miss.size)return toast('Falta valor para '+[...p.miss].join(', ')+'. Preencha em Ambientes.')}catch(e){return toast(e.message)}
+  await execute(r,env);
+}
+// Envia, renova o token se precisar, guarda variáveis e histórico. Serve ao botão Enviar e à pasta inteira.
+async function execute(r,env){
   // Foto da requisição: editar enquanto ela está no ar não muda a repetição depois de renovar o token.
   const shot=structuredClone(r),x=scopeFor(r);
-  try{const p=build(shot,{env});if(p.miss.size)return toast('Variável sem valor neste ambiente: '+[...p.miss].join(', '))}catch(e){return toast(e.message)}
   let id=null,stop;const stopped=new Promise((_,no)=>stop=()=>no(new Error('cancelada')));stopped.catch(()=>{});
   running.set(r.id,{abort:()=>{stop();if(id)call('cancel_request',{id})}});renderSend();
   const go=()=>{id=uid();return transmit(id,build(shot,{env,token:x&&tokens.get(tkey(x,env))?.v}))};
@@ -286,13 +290,90 @@ async function send(){
   S.history.unshift({id:uid(),at:Date.now(),status:out.status||0,ms:out.total||0,req:{...shot,id:null}});
   S.history.length=Math.min(S.history.length,60);
   save();renderSend();
-  if(S.active===r.id){renderRes();if(ui.tab==='auth'||ui.tab==='save')renderPane()}
+  if(S.active===r.id){renderRes();if(['auth','save','tests'].includes(ui.tab))renderPane()}
   if(ui.side==='hist')renderTree();
+  return out;
 }
 function renderSend(){
   document.body.classList.toggle('busy',running.size>0);
   const b=$('#send');if(!b)return;const on=running.has(S.active);
   b.textContent=on?'Cancelar':'Enviar';b.classList.toggle('stop',on);
+}
+
+/* ---------- testes ---------- */
+function verdict(r,out){
+  let j;if(!out.error)try{j=exactJson(out.text)}catch{}
+  return evaluate(r.checks,out,j,s=>sub(s,null,out.env));
+}
+const addCheck=(r,c)=>{(r.checks??=[]).push({id:uid(),...c});save();badge();if(ui.tab==='tests')renderPane();renderRes()};
+const KINDS=[['status','Status é'],['exists','Campo existe'],['equals','Campo é igual a'],['time','Tempo máximo (ms)']];
+function testsPane(r){
+  const out=responses.get(r.id),marks=new Map(),list=r.checks||[],box=h('div',{class:'stack'});
+  const mark=()=>{const v=out&&list.length?verdict(r,out):[];for(const[c,e]of marks){const x=v.find(q=>q.id===c.id)||(out?.error?v[0]:null);e.textContent=x?(x.ok?'✓':'✗'):'·';e.className='mk '+(x?(x.ok?'s2':'s5'):'');e.title=x?x.text:'Envie a requisição para testar'}};
+  let t;const changed=()=>{save();mark();clearTimeout(t);t=setTimeout(()=>{if(cur()===r)renderRes()},300)};
+  box.append(h('p',{class:'note'},list.length?'Conferidos a cada resposta e ao rodar a pasta.':'Sem testes, a requisição passa se responder com status 2xx. Você também pode clicar em um valor da resposta para criar um teste.'));
+  for(const c of list){
+    const m=h('span',{class:'mk'}),inp=(v,ph,f)=>h('input',{value:v,placeholder:ph,'aria-label':ph,spellcheck:'false',autocomplete:'off',oninput:e=>{f(e.target.value);changed()}});marks.set(c,m);
+    box.append(h('div',{class:'check'},m,sel(c.kind,KINDS,v=>{c.kind=v;if(v==='status')c.value='200';if(v==='time')c.value='1000';if(v==='equals')c.value='';save();renderPane();renderRes()},'O que testar'),
+      h('div',{class:'args'},c.kind==='exists'||c.kind==='equals'?inp((c.path||[]).join('.'),'campo, como pedido.id',v=>c.path=parsePath(v)):null,c.kind!=='exists'?inp(c.value??'',c.kind==='status'?'200 ou 2xx':c.kind==='time'?'1000':'valor esperado',v=>c.value=v):null),
+      h('button',{class:'x','aria-label':'Remover teste',onclick:()=>{r.checks=list.filter(q=>q!==c);save();badge();renderPane();renderRes()}},'✕')));
+  }
+  box.append(h('div',{class:'line'},h('button',{class:'btn',onclick:()=>addCheck(r,list.some(c=>c.kind==='status')?{kind:'exists',path:[]}:{kind:'status',value:'200'})},'Adicionar teste')));
+  mark();return box;
+}
+
+/* ---------- rodar uma pasta ----------
+   O resultado fica na memória: fechar a janela não para a execução, e reabrir mostra onde ela está. */
+const runs=new Map();let runView=null;
+const reqsOf=d=>inside(d.id).filter(i=>i.type==='req');
+async function runFolder(d){
+  const env=S.env,rows=reqsOf(d).filter(r=>!r.skip).map(r=>({r,state:'wait',tests:[]}));
+  const run={env,rows,on:true,stop:false,at:performance.now(),ms:0};runs.set(d.id,run);
+  const draw=()=>{if(runView===d.id&&$('#dlg').open&&$('#dlg .runs'))runDlg(d)};draw();
+  for(const row of rows){
+    if(run.stop)break;
+    const r=row.r;let out;
+    if(!S.items.includes(r)){row.state='gone';continue}
+    row.state='run';draw();
+    try{
+      if(running.has(r.id))throw new Error('Ela já estava sendo enviada.');
+      if(!r.url.trim())throw new Error('Está sem URL.');
+      const p=build(r,{env});if(p.miss.size)throw new Error('Falta valor para '+[...p.miss].join(', ')+'.');
+      run.cur=r.id;out=await execute(r,env);
+      row.tests=verdict(r,out);row.status=out.status;row.ms=out.total;
+      // Sem a variável nova, as próximas usariam um valor antigo sem ninguém perceber.
+      if(out.lost)row.tests.push({ok:false,text:out.lost});
+    }catch(e){row.tests=[{ok:false,text:e.message||String(e)}]}
+    run.cur=null;row.state=run.stop&&out?.error?'cut':row.tests.every(t=>t.ok)?'ok':'bad';
+    if(row.state==='bad'&&S.opt.stopOnFail)run.stop=true;
+    draw();
+  }
+  run.on=false;run.ms=performance.now()-run.at;draw();
+}
+function runDlg(d){
+  runView=d.id;const run=runs.get(d.id),dlg=$('#dlg'),old=dlg.open&&$('.runs')?.scrollTop||0;
+  const name=r=>h('span',{class:'nm'},[...folders(r).slice(0,-1).reverse().filter(f=>f!==d&&inside(d.id).includes(f)).map(f=>f.name+' / '),r.name].join(''));
+  if(!run){
+    const list=reqsOf(d),e=S.envs.find(x=>x.id===S.env);if(!list.length)return toast('Essa pasta não tem requisições');
+    const go=h('button',{class:'btn hot',onclick:()=>runFolder(d)}),count=()=>{const n=list.filter(r=>!r.skip).length,del=list.filter(r=>!r.skip&&r.method==='DELETE').length;go.textContent=n===1?'Rodar 1 requisição':`Rodar ${n} requisições`;go.disabled=!n;
+      warn.textContent=`Elas são enviadas de verdade, em ordem, ${e?`no ambiente "${e.name}"`:'sem ambiente'}`+(del?`. ${del===1?'Uma delas é':del+' delas são'} DELETE.`:'.')},warn=h('p',{class:'note'});
+    count();
+    modal(`Rodar "${d.name}"`,warn,h('div',{class:'runs'},list.map(r=>h('label',{class:'run'},h('input',{type:'checkbox',checked:!r.skip,onchange:ev=>{r.skip=!ev.target.checked;save();count()}}),h('span',{class:'m '+r.method},short(r.method)),name(r),h('span',{class:'note'},r.checks?.length?r.checks.length+(r.checks.length===1?' teste':' testes'):'só status 2xx')))),
+      h('label',{class:'line'},h('input',{type:'checkbox',checked:!!S.opt.stopOnFail,onchange:ev=>{S.opt.stopOnFail=ev.target.checked;save()}}),'Parar na primeira falha'),
+      h('div',{class:'line'},go,h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')));
+    return;
+  }
+  const n=s=>run.rows.filter(x=>x.state===s).length,bad=n('bad'),okN=n('ok'),wait=run.rows.length-bad-okN;
+  const sum=run.on?`Rodando: ${okN+bad} de ${run.rows.length}`:[okN&&`${okN} ${okN===1?'passou':'passaram'}`,bad&&`${bad} ${bad===1?'falhou':'falharam'}`,wait&&`${wait} sem resultado`].filter(Boolean).join(', ')+` em ${ms(run.ms)}`;
+  const again=()=>{runs.delete(d.id);runDlg(d)};
+  modal(`Rodar "${d.name}"`,h('p',{class:'sum '+(run.on?'':bad?'s5':wait?'s4':'s2'),role:'status'},sum),
+    h('div',{class:'runs'},run.rows.map(x=>h('div',{class:'run done',tabindex:0,title:'Abrir a requisição',onkeydown:enter,onclick:()=>{if(!S.items.includes(x.r))return toast('Essa requisição foi excluída');closeDlg();ui.tab=x.state==='bad'?'tests':ui.tab;open(x.r.id)}},
+      h('span',{class:'mk '+(x.state==='ok'?'s2':x.state==='bad'?'s5':'')},{ok:'✓',bad:'✗',run:'…'}[x.state]||'·'),h('span',{class:'m '+x.r.method},short(x.r.method)),name(x.r),
+      h('span',{class:'note'},x.status?`${x.status} · ${ms(x.ms)}`:x.state==='run'?'enviando':x.state==='bad'?'':x.state==='cut'?'interrompida':run.on?'na fila':'não rodou'),
+      x.state==='bad'?h('div',{class:'why'},x.tests.filter(t=>!t.ok).map(t=>h('div',{},t.text))):null))),
+    h('div',{class:'line'},run.on?h('button',{class:'btn hot',onclick:()=>{run.stop=true;if(run.cur)running.get(run.cur)?.abort()}},'Parar'):h('button',{class:'btn hot',onclick:()=>runFolder(d)},'Rodar de novo'),
+      run.on?null:h('button',{class:'btn',onclick:again},'Escolher requisições'),h('button',{class:'btn grow',onclick:closeDlg},'Fechar')));
+  $('.runs').scrollTop=old;
 }
 
 /* ---------- lateral ---------- */
@@ -332,6 +413,8 @@ function move(id,to){
   if(!it||id===to||inside(id).some(x=>x.id===to))return;
   it.parent=to;S.items=[...S.items.filter(x=>x!==it),it];save();renderTree();
 }
+// A ordem na lista é a ordem em que a pasta roda.
+function swap(a,b){const x=S.items.indexOf(a),y=S.items.indexOf(b);S.items[x]=b;S.items[y]=a;save();renderTree()}
 function row(i,depth){
   const dir=i.type==='dir';
   const e=h('div',{class:'row'+(i.id===S.active?' on':''),tabindex:0,draggable:'true',style:`padding-left:${8+depth*14}px`,onkeydown:enter,
@@ -348,12 +431,16 @@ function row(i,depth){
   return e;
 }
 function menu(i,x,y){
+  const near=S.items.filter(x=>x.parent===i.parent),at=near.indexOf(i);
   popup([
+    i.type==='dir'&&['Rodar pasta...',()=>runDlg(i)],
     i.type==='dir'&&['Nova requisição aqui',()=>{i.open=true;create(i.id)}],
     i.type==='dir'&&['Nova pasta aqui',()=>{i.open=true;createDir(i.id)}],
     ['Renomear',()=>rename(i)],
     i.type==='req'&&['Duplicar',()=>{const c={...structuredClone(i),id:uid(),name:i.name+' (cópia)'};S.items.splice(S.items.indexOf(i)+1,0,c);open(c.id)}],
     i.type==='req'&&['Copiar como cURL',()=>copyCurl(i)],
+    at>0&&['Mover para cima',()=>swap(i,near[at-1])],
+    at<near.length-1&&['Mover para baixo',()=>swap(i,near[at+1])],
     i.parent&&['Mover para a raiz',()=>move(i.id,null)],
     ['Excluir',()=>remove(i),'del']],x,y);
 }
@@ -442,7 +529,7 @@ function preview(){
 }
 function badge(){
   const r=cur(),n=l=>l.filter(x=>x.on&&x.k).length;
-  tabs($('#reqTabs'),[['params','Query',n(r.params)],['headers','Headers',n(r.headers)],['auth','Auth',(r.auth.type==='inherit'?scopeFor(r):r.auth.type!=='none')&&'●'],['body','Body',r.body.type!=='none'&&'●'],['save','Variáveis',r.save?.length]],ui.tab,id=>{ui.tab=id;badge();renderPane()});
+  tabs($('#reqTabs'),[['params','Query',n(r.params)],['headers','Headers',n(r.headers)],['auth','Auth',(r.auth.type==='inherit'?scopeFor(r):r.auth.type!=='none')&&'●'],['body','Body',r.body.type!=='none'&&'●'],['save','Variáveis',r.save?.length],['tests','Testes',r.checks?.length]],ui.tab,id=>{ui.tab=id;badge();renderPane()});
   preview();
 }
 function renderReq(){
@@ -465,6 +552,7 @@ function renderPane(){
   if(t==='params')p.append(kv(r.params,{onchange:badge}));
   if(t==='headers')p.append(kv(r.headers,{onchange:badge,kp:'header'}));
   if(t==='save')p.append(savePane(r));
+  if(t==='tests')p.append(testsPane(r));
   if(t==='auth'){
     const a=r.auth;
     p.append(h('label',{class:'field'},'Tipo',sel(a.type,[['inherit','Herdar da pasta'],['none','Sem autenticação'],['bearer','Bearer token'],['basic','Basic'],['apikey','API key']],v=>{a.type=v;if(v==='apikey')a.in??='header';save();badge();renderPane()},'Tipo de autenticação')));
@@ -527,6 +615,11 @@ function prettyJson(s){
   }
   return o;
 }
+function tested(r,x){
+  if(!r.checks?.length)return'';
+  const v=verdict(r,x),bad=v.filter(t=>!t.ok);
+  return h('p',{class:'said'+(bad.length?' failed':'')},bad.length?`${bad.length} de ${v.length} ${v.length===1?'teste falhou':'testes falharam'}. ${bad[0].text}.`:v.length===1?'O teste passou.':`Os ${v.length} testes passaram.`);
+}
 function renderRes(){
   const s=$('#resSec'),r=cur(),x=r&&responses.get(r.id);
   if(!x){s.replaceChildren(h('div',{class:'idle'},$('.brand svg').cloneNode(true),h('strong',{},'Pronto para enviar'),h('span',{},'A resposta aparece aqui. Use ',h('kbd',{},'Ctrl'),' ',h('kbd',{},'Enter'),' de qualquer campo.')));return}
@@ -538,7 +631,7 @@ function renderRes(){
     h('div',{class:'status'},h('span',{class:'code s'+String(x.status)[0]},String(x.status)),h('span',{},x.statusText),h('span',{class:'meta'},h('span',{},ms(x.total)),h('span',{},size(x.size)))),
     h('div',{class:'traj'},h('div',{class:'track','aria-hidden':'true'},ph.map(([,n,c],i)=>h('span',{style:`flex:${Math.max(n,.01)} 1 0;background:${c};animation-delay:${i*60}ms`}))),
       h('div',{class:'legend'},ph.map(([l,n,c])=>h('span',{},h('i',{style:'background:'+c}),l,h('b',{},ms(n)))))),
-    x.note?h('p',{class:'said'},x.note):'',x.saved?h('p',{class:'said'},x.saved):'',x.lost?h('p',{class:'said lost'},x.lost):'',tb,pane);
+    x.note?h('p',{class:'said'},x.note):'',x.saved?h('p',{class:'said'},x.saved):'',x.lost?h('p',{class:'said lost'},x.lost):'',tested(r,x),tb,pane);
   const draw=()=>{
     tabs(tb,[['body','Resposta'],['headers','Headers',x.headers.length],['cookies','Cookies',cookies.length],['trace','Enviado']],ui.rtab,id=>{ui.rtab=id;draw()});
     pane.replaceChildren();
@@ -682,6 +775,7 @@ function importText(text,source=''){
   if(isOpenApi(d)){
     const x=fromOpenApi(d,{uid,newReq},source);items.push(...x.items);envs.push(...x.envs);
     tip=x.guessed?' O arquivo não diz o endereço da API: ajuste base_url em Ambientes.':'';
+    if(x.blank.length)tip+=' Preencha '+x.blank.slice(0,4).join(', ')+' em Ambientes.';
   }else if(d.fulvo||d.vortice){
     const map=new Map(d.items.map(i=>[i.id,uid()]));
     for(const i of d.items)items.push(i.type==='dir'?{...i,id:map.get(i.id),parent:map.get(i.parent)||null,token:i.token&&map.has(i.token.req)?{...i.token,req:map.get(i.token.req)}:null}:{...newReq(),...i,id:map.get(i.id),parent:map.get(i.parent)||null});

@@ -21,7 +21,8 @@ test('OpenAPI 3: url, parâmetros, corpo, pastas e auth',()=>{
   eq.equal(item.auth.type,'inherit');eq.equal(login.auth.type,'none');
   eq.deepEqual(k.auth,{type:'apikey',key:'X-Key',value:'{{chave}}',in:'header'});
   eq.deepEqual(JSON.parse(login.body.text),{nome:'Ana',quando:'2026-01-01'});
-  eq.deepEqual(x.envs.map(e=>[e.name,kv(e.vars)]),[['Loja - Dev',{base_url:'https://dev.x.com/v1',pedidos_id:'7'}],['Loja - Local',{base_url:'http://localhost:3000/api',pedidos_id:'7'}]]);
+  eq.deepEqual(x.envs.map(e=>[e.name,kv(e.vars)]),[['Loja - Dev',{base_url:'https://dev.x.com/v1',chave:'',itemId:'',pedidos_id:'7'}],['Loja - Local',{base_url:'http://localhost:3000/api',chave:'',itemId:'',pedidos_id:'7'}]]);
+  eq.deepEqual(x.blank,['chave']);
 });
 test('Swagger 2: formulário, arquivo e endereço',()=>{
   const x=run({swagger:'2.0',info:{title:'V'},host:'x.com',basePath:'/v2',schemes:['https'],paths:{

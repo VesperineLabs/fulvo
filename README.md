@@ -18,6 +18,10 @@ Cada tag vira uma pasta, cada servidor vira um ambiente com `base_url`, e `/pedi
 Clique em um valor do JSON ou de um header e dê um nome. A cada resposta 2xx, a variável é atualizada no ambiente usado no envio.
 A aba Variáveis da requisição lista o que ela guarda.
 
+## Testar uma pasta inteira
+Na aba Testes de uma requisição, diga o que espera: status, campo que existe, campo igual a um valor ou tempo máximo.
+Sem nenhum teste, ela passa com status 2xx. No menu da pasta, "Rodar pasta..." envia tudo na ordem da lista e mostra o que passou e o que falhou.
+
 ## Rodar em desenvolvimento
 Precisa de Rust, Node 20+ e dos [pré-requisitos do Tauri](https://tauri.app/start/prerequisites/).
 
@@ -34,7 +38,7 @@ O workflow `.github/workflows/build.yml` gera os três no GitHub: aba Actions, "
 
 ## Onde fica cada coisa
 - `ui/`: interface (HTML, CSS e JS puros)
-- `ui/openapi.js`: conversão de OpenAPI e Swagger, testada com `npm test`
+- `ui/openapi.js` e `ui/checks.js`: conversão de OpenAPI e testes de resposta, cobertos por `npm test`
 - `ui/js-yaml.min.js`: leitor de YAML ([js-yaml](https://github.com/nodeca/js-yaml), licença MIT)
 - `src-tauri/src/client.rs`: envio de requisições, cookies, redirecionamentos e tempos
 - `src-tauri/src/echo.rs`: alvo de teste em `localhost:4870/echo`
