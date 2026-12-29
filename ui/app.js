@@ -567,6 +567,34 @@ function fromCurl(text){
   return r;
 }
 
+/* ---------- exportar ---------- */
+const SEALED=/^\s*FULVO-EXPORT-\d/,passInput=ph=>h('input',{type:'password',placeholder:ph,'aria-label':ph,autocomplete:'new-password'}),onEnter=(el,f)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();f()}});
+function exportDlg(){
+  const a=passInput('Senha'),b=passInput('Repita a senha'),err=h('p',{class:'s5',style:'margin:0',hidden:true}),fail=m=>{err.textContent=m;err.hidden=false};
+  let busy=false;
+  const go=async plain=>{
+    if(busy)return;err.hidden=true;
+    const pass=a.value.normalize('NFC');
+    if(!plain){
+      if([...pass].length<8)return fail('Use pelo menos 8 caracteres.');
+      if(pass!==b.value.normalize('NFC'))return fail('As duas senhas estão diferentes.');
+    }
+    busy=true;
+    try{
+      let text=JSON.stringify({fulvo:1,items:S.items,envs:S.envs},null,2);
+      if(!plain)text=await call('seal_export',{password:pass,text});
+      if(await download(plain?'fulvo-export.json':'fulvo-export.fulvo',text)){closeDlg();toast(plain?'Exportado sem senha. O arquivo mostra seus tokens e senhas.':'Exportado e criptografado.')}
+    }catch(e){fail('Não consegui exportar: '+(e.message||e))}
+    finally{busy=false}
+  };
+  for(const x of[a,b])onEnter(x,()=>go(false));
+  modal('Exportar',h('p',{class:'note'},'Leva todas as pastas, requisições e ambientes, criptografados com esta senha. Ela é pedida na hora de importar e não dá para recuperar.'),a,b,err,
+    h('div',{class:'line'},h('button',{class:'btn hot',onclick:()=>go(false)},'Exportar com senha'),h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')),
+    h('p',{class:'note'},'Sem senha, quem abrir o arquivo lê seus tokens e senhas.'),
+    h('div',{class:'line'},h('button',{class:'btn',onclick:()=>go(true)},'Exportar sem senha')));
+  a.focus();
+}
+
 /* ---------- importar ---------- */
 const pairs=l=>(Array.isArray(l)?l:[]).map(p=>({id:uid(),k:String(p.name??p.key??''),v:String(p.value??''),on:!p.disabled,...(p.type==='file'?{file:true}:{})}));
 function bodyFrom(mime,text,form){
@@ -625,10 +653,23 @@ function importText(text){
   if(envs.length)S.env=envs[0].id;
   const reqs=items.filter(i=>i.type==='req');return{n:reqs.length,id:reqs[0]?.id};
 }
+function unlockDlg(text){
+  const p=passInput('Senha'),err=h('p',{class:'s5',style:'margin:0',hidden:true});let busy=false;
+  const go=async()=>{
+    if(busy)return;busy=true;err.hidden=true;
+    try{const x=importText(await call('open_export',{password:p.value.normalize('NFC'),text}));closeDlg();renderEnv();open(x.id||S.active);toast(x.n===1?'1 requisição importada':x.n+' requisições importadas')}
+    catch(e){err.textContent=String(e.message||e);err.hidden=false;p.select()}
+    finally{busy=false}
+  };
+  onEnter(p,go);
+  modal('Abrir exportação',h('p',{class:'note'},'Este arquivo está criptografado. Digite a senha usada na exportação.'),p,err,
+    h('div',{class:'line'},h('button',{class:'btn hot',onclick:go},'Importar'),h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')));
+  p.focus();
+}
 function importDlg(){
   const ta=h('textarea',{placeholder:'curl https://... ou o JSON exportado','aria-label':'Conteúdo para importar'}),err=h('p',{class:'s5',style:'margin:0',hidden:true});
-  const go=t=>{try{const x=importText(t);closeDlg();renderEnv();open(x.id||S.active);toast(x.n===1?'1 requisição importada':x.n+' requisições importadas')}catch(e){err.textContent=e.message;err.hidden=false}};
-  const f=h('input',{type:'file',accept:'.json,.txt,.yaml,.yml',hidden:true,onchange:async()=>{if(f.files[0])go(await f.files[0].text())}});
+  const go=t=>{if(SEALED.test(t))return unlockDlg(t);try{const x=importText(t);closeDlg();renderEnv();open(x.id||S.active);toast(x.n===1?'1 requisição importada':x.n+' requisições importadas')}catch(e){err.textContent=e.message;err.hidden=false}};
+  const f=h('input',{type:'file',accept:'.fulvo,.json,.txt,.yaml,.yml',hidden:true,onchange:async()=>{if(f.files[0])go(await f.files[0].text())}});
   modal('Importar',h('p',{class:'note'},'Cole um cURL ou escolha um export do Insomnia (v4 JSON), do Postman (v2) ou do Fulvo.'),ta,err,f,
     h('div',{class:'line'},h('button',{class:'btn hot',onclick:()=>go(ta.value)},'Importar'),h('button',{class:'btn',onclick:()=>f.click()},'Escolher arquivo'),h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')));
 }
@@ -737,7 +778,7 @@ addEventListener('resize',()=>S&&applyLayout());
 /* ---------- início ---------- */
 $('#env').onchange=e=>{S.env=e.target.value||null;save();preview()};
 $('#bEnv').onclick=()=>envDlg();$('#bImp').onclick=importDlg;$('#bOpt').onclick=optDlg;
-$('#bExp').onclick=async()=>{if(await download('fulvo-export.json',JSON.stringify({fulvo:1,items:S.items,envs:S.envs},null,2)))toast('Exportado. O arquivo inclui tokens e senhas salvos.')};
+$('#bExp').onclick=exportDlg;
 $('#bReq').onclick=()=>create();$('#bDir').onclick=()=>createDir();$('#filter').oninput=renderTree;
 $('#tree').ondragover=e=>e.preventDefault();$('#tree').ondrop=e=>{e.preventDefault();move(e.dataTransfer.getData('text/plain'),null)};
 addEventListener('keydown',e=>{

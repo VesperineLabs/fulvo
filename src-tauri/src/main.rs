@@ -111,6 +111,20 @@ fn save_data(app: State<'_, App>, text: String) -> Result<(), String> {
     }
 }
 
+#[tauri::command(async)]
+fn seal_export(password: String, text: String) -> Result<String, String> {
+    let sealed = vault::seal_export(&password, &text)?;
+    if vault::open_export(&password, &sealed)? != text {
+        return Err("A conferência da criptografia falhou.".into());
+    }
+    Ok(sealed)
+}
+
+#[tauri::command(async)]
+fn open_export(password: String, text: String) -> Result<String, String> {
+    vault::open_export(&password, &text)
+}
+
 #[tauri::command]
 async fn send_request(app: State<'_, App>, id: String, payload: client::Payload) -> Result<Value, String> {
     let (tx, rx) = oneshot::channel();
@@ -168,7 +182,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            load_data, save_data, send_request, cancel_request, clear_cookies, copy_text, save_file
+            load_data, save_data, seal_export, open_export, send_request, cancel_request, clear_cookies, copy_text, save_file
         ])
         .run(tauri::generate_context!())
         .expect("falha ao abrir o Fulvo");
