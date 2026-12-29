@@ -22,6 +22,14 @@ A aba Variáveis da requisição lista o que ela guarda.
 Na aba Testes de uma requisição, diga o que espera: status, campo que existe, campo igual a um valor ou tempo máximo.
 Sem nenhum teste, ela passa com status 2xx. No menu da pasta, "Rodar pasta..." envia tudo na ordem da lista e mostra o que passou e o que falhou.
 
+## Buscar e rever respostas
+Ctrl+F busca na resposta; Enter e Shift+Enter andam pelos resultados. No Histórico, clique em um envio para ver a resposta daquela hora.
+As respostas ficam em `~/.fulvo/historico.json`, com a mesma criptografia dos dados: até 512 KB cada e 8 MB no total. Dá para desligar em Opções.
+
+## Insomnia
+Importa o YAML atual (`insomnia.rest/5.0`) e o JSON v4. Em Exportar, o formato Insomnia gera um YAML para abrir lá, de tudo ou de uma pasta.
+O token de pasta vira a função de resposta do Insomnia, e os valores guardados viram script. Testes não são exportados, e scripts não são importados.
+
 ## Rodar em desenvolvimento
 Precisa de Rust, Node 20+ e dos [pré-requisitos do Tauri](https://tauri.app/start/prerequisites/).
 
@@ -38,7 +46,7 @@ O workflow `.github/workflows/build.yml` gera os três no GitHub: aba Actions, "
 
 ## Onde fica cada coisa
 - `ui/`: interface (HTML, CSS e JS puros)
-- `ui/openapi.js` e `ui/checks.js`: conversão de OpenAPI e testes de resposta, cobertos por `npm test`
+- `ui/openapi.js`, `ui/insomnia.js` e `ui/checks.js`: conversão de OpenAPI e Insomnia e testes de resposta, cobertos por `npm test`
 - `ui/js-yaml.min.js`: leitor de YAML ([js-yaml](https://github.com/nodeca/js-yaml), licença MIT)
 - `src-tauri/src/client.rs`: envio de requisições, cookies, redirecionamentos e tempos
 - `src-tauri/src/echo.rs`: alvo de teste em `localhost:4870/echo`

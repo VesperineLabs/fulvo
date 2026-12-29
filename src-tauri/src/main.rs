@@ -111,6 +111,37 @@ fn save_data(app: State<'_, App>, text: String) -> Result<(), String> {
     }
 }
 
+/// Respostas do histórico: um arquivo à parte, com a mesma proteção dos dados.
+fn history_path() -> Result<PathBuf, String> {
+    Ok(data_path()?.with_file_name("historico.json"))
+}
+
+#[tauri::command(async)]
+fn load_history(app: State<'_, App>) -> Result<Option<String>, String> {
+    let store = app.store.lock().unwrap_or_else(|e| e.into_inner());
+    let text = match fs::read_to_string(history_path()?) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    match &*store {
+        Store::Sealed(key) if vault::is_sealed(&text) => vault::open(key, &text).map(Some),
+        _ if vault::is_sealed(&text) => Err("O histórico está criptografado e a chave não está disponível.".into()),
+        _ => Ok(Some(text)),
+    }
+}
+
+#[tauri::command(async)]
+fn save_history(app: State<'_, App>, text: String) -> Result<(), String> {
+    let store = app.store.lock().unwrap_or_else(|e| e.into_inner());
+    let path = history_path()?;
+    match &*store {
+        Store::Closed => Err("Os dados ainda não foram abertos.".into()),
+        Store::Plain => write_private(&path, &text).map_err(|e| e.to_string()),
+        Store::Sealed(key) => write_sealed(&path, key, &text),
+    }
+}
+
 #[tauri::command(async)]
 fn seal_export(password: String, text: String) -> Result<String, String> {
     let sealed = vault::seal_export(&password, &text)?;
@@ -182,7 +213,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            load_data, save_data, seal_export, open_export, send_request, cancel_request, clear_cookies, copy_text, save_file
+            load_data, save_data, load_history, save_history, seal_export, open_export, send_request, cancel_request, clear_cookies, copy_text, save_file
         ])
         .run(tauri::generate_context!())
         .expect("falha ao abrir o Fulvo");

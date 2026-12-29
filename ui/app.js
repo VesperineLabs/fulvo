@@ -54,10 +54,32 @@ async function flush(){
   try{await call('save_data',{text:JSON.stringify(S)})}
   catch(e){dirty=true;toast('Não consegui salvar: '+e)}
 }
+// As respostas do histórico ficam em outro arquivo, protegido igual, para não regravar tudo a cada tecla.
+const past=new Map(),KEEP_ONE=512*1024,KEEP_ALL=8*1024*1024;let pastT,pastDirty=false;
+function savePast(){pastDirty=true;clearTimeout(pastT);pastT=setTimeout(flushPast,1500)}
+async function flushPast(){
+  clearTimeout(pastT);if(!pastDirty)return;pastDirty=false;
+  let sum=0;const out={};
+  // Do mais novo para o mais antigo: quando o espaço acaba, some a resposta mais velha.
+  for(const x of S.history){const o=past.get(x.id);if(!o)continue;sum+=(o.body||'').length+2000;if(sum>KEEP_ALL)past.delete(x.id);else out[x.id]=o}
+  for(const id of past.keys())if(!out[id])past.delete(id);
+  try{await call('save_history',{text:JSON.stringify(out)})}catch(e){toast('Não consegui salvar o histórico: '+e)}
+}
+function keepPast(id,out){
+  if(S.opt.keepRes===false)return;
+  const{bytes,text,saved,lost,...o}=out;
+  if(bytes){if(bytes.length>KEEP_ONE)o.big=true;else o.body=b64(bytes)}
+  past.set(id,o);savePast();
+}
+function recall(id){
+  const o=past.get(id);if(!o)return null;
+  if(o.error)return o;
+  const bytes=o.big?new Uint8Array():unb64(o.body||'');return{...o,bytes,text:new TextDecoder().decode(bytes)};
+}
 // Grava o que estiver pendente antes de fechar; se falhar, avisa uma vez e deixa fechar na segunda.
 let closeWarned=false;
 window.__TAURI__.window.getCurrentWindow().onCloseRequested(async e=>{
-  await flush();
+  await flush();await flushPast();
   if(dirty&&!closeWarned){closeWarned=true;e.preventDefault()}
 });
 const cur=()=>S.items.find(i=>i.id===S.active&&i.type==='req');
@@ -262,7 +284,7 @@ async function transmit(id,p){
   return out;
 }
 async function send(){
-  const r=cur();if(!r)return;
+  const r=cur();if(!r)return;ui.past=null;
   if(running.has(r.id)){running.get(r.id).abort();return}
   if(!r.url.trim()){toast('Digite uma URL primeiro');$('#url').focus();return}
   const env=S.env;
@@ -287,8 +309,8 @@ async function execute(r,env){
   out.env=env;running.delete(r.id);responses.set(r.id,out);
   remember(r,out,env);
   if(isLogin(r)){const bad=capture(r,out,env);if(bad&&out.status<300)toast('Atenção: '+bad)}
-  S.history.unshift({id:uid(),at:Date.now(),status:out.status||0,ms:out.total||0,req:{...shot,id:null}});
-  S.history.length=Math.min(S.history.length,60);
+  const hid=uid();S.history.unshift({id:hid,at:Date.now(),status:out.status||0,ms:out.total||0,from:r.id,req:{...shot,id:null}});
+  S.history.length=Math.min(S.history.length,60);keepPast(hid,out);
   save();renderSend();
   if(S.active===r.id){renderRes();if(['auth','save','tests'].includes(ui.tab))renderPane()}
   if(ui.side==='hist')renderTree();
@@ -388,10 +410,14 @@ function renderTree(){
   if(ui.side==='hist'){
     const list=S.history.filter(x=>hit(x.req));
     if(!list.length)box.append(h('div',{class:'empty'},q?'Nada encontrado.':'O que você enviar aparece aqui.'));
-    for(const x of list)box.append(h('div',{class:'row',tabindex:0,title:new Date(x.at).toLocaleString('pt-BR')+' · '+x.req.url,onkeydown:enter,onclick:()=>{
-      const r={...structuredClone(x.req),id:uid(),parent:S.items.some(i=>i.type==='dir'&&i.id===x.req.parent)?x.req.parent:null};S.items.push(r);ui.side='tree';open(r.id);toast('Cópia criada nas coleções');
-    }},h('span',{class:'m '+x.req.method},short(x.req.method)),h('span',{class:'nm'},x.req.url||x.req.name),h('span',{class:'s'+String(x.status)[0]},x.status||'erro')));
-    if(S.history.length)box.append(h('button',{class:'btn',style:'margin:12px 8px',onclick:()=>{S.history=[];save();renderTree()}},'Limpar histórico'));
+    let day='';
+    for(const x of list){
+      const d=new Date(x.at),today=new Date().toDateString(),label=d.toDateString()===today?'Hoje':d.toLocaleDateString('pt-BR');
+      if(label!==day){day=label;box.append(h('div',{class:'day'},label))}
+      box.append(h('div',{class:'row'+(ui.past===x.id?' on':''),tabindex:0,title:d.toLocaleString('pt-BR')+' · '+x.req.url,onkeydown:enter,onclick:()=>showPast(x)},
+        h('span',{class:'m '+x.req.method},short(x.req.method)),h('span',{class:'nm'},x.req.name||x.req.url),h('span',{class:'at'},d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})),h('span',{class:'s'+String(x.status)[0]},x.status||'erro')));
+    }
+    if(S.history.length)box.append(h('button',{class:'btn',style:'margin:12px 8px',onclick:()=>{S.history=[];ui.past=null;past.clear();savePast();save();renderTree();renderRes()}},'Limpar histórico'));
     return;
   }
   const walk=(parent,depth)=>{
@@ -404,6 +430,17 @@ function renderTree(){
   };
   walk(null,0);
   if(!box.children.length)box.append(h('div',{class:'empty'},q?'Nada encontrado.':'Nenhuma requisição ainda. Crie uma ou importe do Insomnia.'));
+}
+// Abre a requisição original, se ela ainda existir, e mostra ao lado a resposta daquele envio.
+function showPast(x){
+  if(x.from&&x.from!==S.active&&S.items.some(i=>i.id===x.from)){S.active=x.from;save();renderReq()}
+  ui.past=x.id;renderTree();renderRes();
+}
+function pastBar(x,r){
+  const now=r&&x.from===r.id&&responses.has(r.id);
+  return h('div',{class:'past'},h('div',{},h('strong',{},'Resposta de '+new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})),h('span',{class:'from'},x.req.method+' '+x.req.url)),
+    h('div',{class:'line'},h('button',{class:'btn',onclick:()=>{ui.past=null;renderTree();renderRes()}},now?'Ver a atual':'Fechar'),
+      h('button',{class:'btn',title:'Cria uma requisição igual à que foi enviada naquela hora',onclick:()=>{const c={...structuredClone(x.req),id:uid(),parent:S.items.some(i=>i.type==='dir'&&i.id===x.req.parent)?x.req.parent:null};S.items.push(c);ui.side='tree';open(c.id);toast('Cópia criada nas coleções')}},'Criar cópia')));
 }
 const enter=e=>{if(e.key==='Enter'&&e.target===e.currentTarget)e.currentTarget.click()};
 const short=m=>m==='DELETE'?'DEL':m==='OPTIONS'?'OPT':m;
@@ -436,6 +473,7 @@ function menu(i,x,y){
     i.type==='dir'&&['Rodar pasta...',()=>runDlg(i)],
     i.type==='dir'&&['Nova requisição aqui',()=>{i.open=true;create(i.id)}],
     i.type==='dir'&&['Nova pasta aqui',()=>{i.open=true;createDir(i.id)}],
+    i.type==='dir'&&['Exportar pasta...',()=>exportDlg(i.id)],
     ['Renomear',()=>rename(i)],
     i.type==='req'&&['Duplicar',()=>{const c={...structuredClone(i),id:uid(),name:i.name+' (cópia)'};S.items.splice(S.items.indexOf(i)+1,0,c);open(c.id)}],
     i.type==='req'&&['Copiar como cURL',()=>copyCurl(i)],
@@ -452,7 +490,7 @@ function popup(list,x,y){
   m.querySelector('button').focus();
 }
 addEventListener('pointerdown',e=>{const m=$('.menu');if(m&&!m.contains(e.target))m.remove()});
-function open(id){S.active=id;save();renderTree();renderReq();renderRes()}
+function open(id){S.active=id;ui.past=null;save();renderTree();renderReq();renderRes()}
 function create(parent=null){const r=newReq({parent});S.items.push(r);open(r.id);$('#url').focus()}
 function createDir(parent=null){const d={id:uid(),type:'dir',parent,name:'Nova pasta',open:true};S.items.push(d);save();renderTree();rename(d)}
 function modal(title,...kids){const d=$('#dlg');d.className='';d.replaceChildren(h('h2',{},title),h('div',{class:'stack'},...kids));if(!d.open)d.showModal();return d}
@@ -615,46 +653,82 @@ function prettyJson(s){
   }
   return o;
 }
+/* ---------- buscar na resposta ---------- */
+let hits=[],hitAt=0;
+const canMark=typeof Highlight==='function'&&!!CSS.highlights;
+function findBar(pane){
+  const inp=h('input',{id:'find',value:ui.find||'',placeholder:'Buscar na resposta','aria-label':'Buscar na resposta',spellcheck:'false',autocomplete:'off',oninput:e=>{ui.find=e.target.value;runFind(pane)},
+    onkeydown:e=>{if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey){e.preventDefault();step(pane,e.shiftKey?-1:1)}if(e.key==='Escape'&&inp.value){e.stopPropagation();inp.value=ui.find='';runFind(pane)}}});
+  return h('div',{class:'find'},inp,h('span',{class:'count',role:'status'}),h('button',{class:'btn','aria-label':'Resultado anterior',title:'Anterior (Shift+Enter)',onclick:()=>step(pane,-1)},'↑'),h('button',{class:'btn','aria-label':'Próximo resultado',title:'Próximo (Enter)',onclick:()=>step(pane,1)},'↓'));
+}
+function runFind(pane,quiet=false){
+  hits=[];hitAt=0;const pre=pane.querySelector('pre'),q=ui.find||'';
+  if(q&&pre){
+    // O JSON colorido é feito de muitos pedaços: a busca corre no texto inteiro e depois acha os pedaços.
+    const nodes=[],w=document.createTreeWalker(pre,NodeFilter.SHOW_TEXT);let all='';
+    while(w.nextNode()){nodes.push([all.length,w.currentNode]);all+=w.currentNode.data}
+    const re=new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu');let i=0,m;
+    const point=(pos,end)=>{while(i<nodes.length-1&&(end?nodes[i+1][0]<pos:nodes[i+1][0]<=pos))i++;return[nodes[i][1],pos-nodes[i][0]]};
+    while(hits.length<5000&&(m=re.exec(all))){const g=document.createRange();g.setStart(...point(m.index,false));g.setEnd(...point(m.index+m[0].length,true));hits.push(g)}
+  }
+  mark(pane,quiet);
+}
+function step(pane,d){if(!hits.length)return;hitAt=(hitAt+d+hits.length)%hits.length;mark(pane)}
+function mark(pane,quiet=false){
+  const c=pane.querySelector('.find .count'),g=hits[hitAt];
+  if(c){c.textContent=!ui.find?'':g?`${hitAt+1} de ${hits.length}${hits.length===5000?'+':''}`:'Nada';c.classList.toggle('none',!!ui.find&&!g)}
+  if(canMark){CSS.highlights.delete('achado');CSS.highlights.delete('atual');if(g){CSS.highlights.set('achado',new Highlight(...hits));const now=new Highlight(g);now.priority=1;CSS.highlights.set('atual',now)}}
+  if(!g||quiet)return;
+  if(!canMark){const sl=getSelection();sl.removeAllRanges();sl.addRange(g);$('#find')?.focus()}
+  const b=g.getBoundingClientRect(),p=pane.getBoundingClientRect();
+  if(b.top<p.top+20||b.bottom>p.bottom-20)pane.scrollTop+=b.top-p.top-p.height/3;
+}
 function tested(r,x){
   if(!r.checks?.length)return'';
   const v=verdict(r,x),bad=v.filter(t=>!t.ok);
   return h('p',{class:'said'+(bad.length?' failed':'')},bad.length?`${bad.length} de ${v.length} ${v.length===1?'teste falhou':'testes falharam'}. ${bad[0].text}.`:v.length===1?'O teste passou.':`Os ${v.length} testes passaram.`);
 }
 function renderRes(){
-  const s=$('#resSec'),r=cur(),x=r&&responses.get(r.id);
+  const s=$('#resSec'),old=ui.past&&S.history.find(q=>q.id===ui.past),bar=old?pastBar(old,cur()):'';
+  // Uma resposta antiga é só leitura: não cria token, teste nem variável.
+  const r=old?null:cur(),x=old?recall(old.id):r&&responses.get(r.id);
+  if(old&&!x){s.replaceChildren(bar,h('div',{class:'idle'},h('strong',{},'Resposta não guardada'),h('span',{},'Ela é de antes desta versão, saiu por falta de espaço ou a opção estava desligada.')));return}
   if(!x){s.replaceChildren(h('div',{class:'idle'},$('.brand svg').cloneNode(true),h('strong',{},'Pronto para enviar'),h('span',{},'A resposta aparece aqui. Use ',h('kbd',{},'Ctrl'),' ',h('kbd',{},'Enter'),' de qualquer campo.')));return}
-  if(x.error){s.replaceChildren(h('div',{class:'status'},h('span',{class:'code s0'},'Falhou'),x.code?h('span',{class:'meta'},x.code):null),h('div',{class:'pane'},h('p',{style:'margin:0;overflow-wrap:anywhere'},x.error),x.login&&S.items.some(i=>i.id===x.login)?h('div',{},h('button',{class:'btn',onclick:()=>open(x.login)},'Abrir login')):''));return}
+  if(x.error){s.replaceChildren(bar,h('div',{class:'status'},h('span',{class:'code s0'},'Falhou'),x.code?h('span',{class:'meta'},x.code):null),h('div',{class:'pane'},h('p',{style:'margin:0;overflow-wrap:anywhere'},x.error),x.login&&S.items.some(i=>i.id===x.login)?h('div',{},h('button',{class:'btn',onclick:()=>open(x.login)},'Abrir login')):''));return}
   const ct=(x.headers.find(([k])=>k.toLowerCase()==='content-type')?.[1]||'').toLowerCase();
   const cookies=x.headers.filter(([k])=>k.toLowerCase()==='set-cookie');
   const ph=phases(x.t),pane=h('div',{class:'pane'}),tb=h('div',{class:'tabs',role:'tablist'});
-  s.replaceChildren(
+  s.replaceChildren(bar,
     h('div',{class:'status'},h('span',{class:'code s'+String(x.status)[0]},String(x.status)),h('span',{},x.statusText),h('span',{class:'meta'},h('span',{},ms(x.total)),h('span',{},size(x.size)))),
     h('div',{class:'traj'},h('div',{class:'track','aria-hidden':'true'},ph.map(([,n,c],i)=>h('span',{style:`flex:${Math.max(n,.01)} 1 0;background:${c};animation-delay:${i*60}ms`}))),
       h('div',{class:'legend'},ph.map(([l,n,c])=>h('span',{},h('i',{style:'background:'+c}),l,h('b',{},ms(n)))))),
-    x.note?h('p',{class:'said'},x.note):'',x.saved?h('p',{class:'said'},x.saved):'',x.lost?h('p',{class:'said lost'},x.lost):'',tested(r,x),tb,pane);
+    x.note?h('p',{class:'said'},x.note):'',x.saved?h('p',{class:'said'},x.saved):'',x.lost?h('p',{class:'said lost'},x.lost):'',r?tested(r,x):'',tb,pane);
   const draw=()=>{
     tabs(tb,[['body','Resposta'],['headers','Headers',x.headers.length],['cookies','Cookies',cookies.length],['trace','Enviado']],ui.rtab,id=>{ui.rtab=id;draw()});
     pane.replaceChildren();
-    if(ui.rtab==='headers')pane.append(h('div',{class:'hd'},x.headers.flatMap(([k,v])=>[h('span',{},k),h('span',{class:'tk',title:'Clique para usar este valor',onclick:ev=>{if(String(getSelection())==='')popup([['Guardar em uma variável...',()=>saveVarDlg(r,'header',[k],x)],['Copiar valor',()=>copy(v)]],ev.clientX,ev.clientY)}},v)])));
+    if(ui.rtab==='headers')pane.append(h('div',{class:'hd'},x.headers.flatMap(([k,v])=>[h('span',{},k),h('span',{class:'tk',title:'Clique para usar este valor',onclick:ev=>{if(String(getSelection())==='')popup([r&&['Guardar em uma variável...',()=>saveVarDlg(r,'header',[k],x)],['Copiar valor',()=>copy(v)]],ev.clientX,ev.clientY)}},v)])));
     if(ui.rtab==='cookies')pane.append(cookies.length?h('div',{class:'stack'},cookies.map(c=>h('pre',{},c[1]))):h('p',{class:'note'},'Esta resposta não definiu cookies.'));
     if(ui.rtab==='trace')pane.append(h('div',{class:'stack'},x.hops.map(q=>h('pre',{},`${q.method} ${q.url}  →  ${q.status}`))),h('div',{class:'hd'},x.sent.flatMap(([k,v])=>[h('span',{},k),h('span',{},v)])));
     if(ui.rtab!=='body')return;
+    if(x.big)return pane.append(h('p',{class:'note'},`O corpo tinha ${size(x.size)}. O histórico guarda até ${size(KEEP_ONE)} por resposta.`));
     if(!x.bytes.length)return pane.append(h('p',{class:'note'},'Resposta sem corpo.'));
     const img=/^image\//.test(ct),html=ct.includes('html');
     const ext=ct.includes('json')?'json':html?'html':img?ct.split('/')[1].split(/[;+]/)[0]:ct.includes('xml')?'xml':ct.startsWith('text')?'txt':'bin';
-    if(ct.includes('json')&&x.status>=200&&x.status<300&&!isLogin(r)&&x.text.length<400000){
+    if(r&&ct.includes('json')&&x.status>=200&&x.status<300&&!isLogin(r)&&x.text.length<400000){
       let j,f;try{j=JSON.parse(x.text);f=findToken(j)}catch{}
       const d=folders(r)[0];
       if(f&&scopeFor(r)===null)pane.append(h('div',{class:'hint'},h('span',{},'Achei um token em ',h('code',{},showPath(f))),h('button',{class:'btn hot',onclick:()=>d?useToken(d,r,f,x):pickScope(r,f,x)},d?`Usar na pasta ${scopeName(d)}`:'Usar em uma pasta')));
     }
     pane.append(h('div',{class:'line'},sel(ui.view,[['pretty',img||html?'Visualizar':'Formatado'],['raw','Bruto']],v=>{ui.view=v;draw()},'Modo de exibição'),
       h('button',{class:'btn grow',onclick:()=>copy(x.text)},'Copiar'),h('button',{class:'btn',onclick:()=>download('resposta.'+ext,x.bytes)},'Baixar')));
+    if(ui.view==='raw'||!(img||html))pane.append(findBar(pane));
+    const show=pre=>{pane.append(pre);runFind(pane,true)};
     if(ui.view==='pretty'){
       if(img)return pane.append(h('img',{src:`data:${ct.split(';')[0]};base64,${b64(x.bytes)}`,alt:'Imagem da resposta'}));
       if(html)return pane.append(h('iframe',{sandbox:'',srcdoc:x.text,title:'Prévia do HTML'}));
-      if(x.text.length<400000)try{return pane.append(colorJson(prettyJson(x.text),(path,val,ev)=>tokenMenu(r,path,val,x,ev.clientX,ev.clientY)))}catch{}
+      if(x.text.length<400000)try{return show(colorJson(prettyJson(x.text),(path,val,ev)=>r?tokenMenu(r,path,val,x,ev.clientX,ev.clientY):popup([['Copiar valor',()=>copy(typeof val==='string'?val:val.raw)]],ev.clientX,ev.clientY)))}catch{}
     }
-    pane.append(h('pre',{},x.text.length>2e6?x.text.slice(0,2e6)+'\n\n[cortado na tela; use Baixar para ver tudo]':x.text));
+    show(h('pre',{},x.text.length>2e6?x.text.slice(0,2e6)+'\n\n[cortado na tela; use Baixar para ver tudo]':x.text));
   };
   draw();
 }
@@ -723,30 +797,50 @@ function fromCurl(text){
 
 /* ---------- exportar ---------- */
 const SEALED=/^\s*FULVO-EXPORT-\d/,passInput=ph=>h('input',{type:'password',placeholder:ph,'aria-label':ph,autocomplete:'new-password'}),onEnter=(el,f)=>el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();f()}});
-function exportDlg(){
+// Uma pasta leva só as variáveis que ela usa, para não vazar as de outras APIs.
+function exportSet(id){
+  if(!id)return{items:S.items,envs:S.envs,token:S.token,name:'Fulvo'};
+  const d=S.items.find(i=>i.id===id),items=[{...d,parent:null},...inside(id)],need=new Set(),scan=t=>{for(const m of t.matchAll(VAR))if(!need.has(m[1])){need.add(m[1]);for(const e of S.envs)for(const v of e.vars)if(v.k===m[1])scan(String(v.v))}};
+  scan(JSON.stringify(items));for(const i of items)for(const x of i.save||[])need.add(x.name);
+  return{items,envs:S.envs.map(e=>({...e,vars:e.vars.filter(v=>need.has(v.k))})).filter(e=>e.vars.length),token:null,name:d.name};
+}
+const hex32=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
+function exportDlg(what=null){
+  const dirs=S.items.filter(i=>i.type==='dir').map(d=>[d.id,[...folders(d).reverse(),d].map(f=>f.name).join(' / ')]);
+  let id=typeof what==='string'?what:'',kind='sealed',keep=false,busy=false;
   const a=passInput('Senha'),b=passInput('Repita a senha'),err=h('p',{class:'s5',style:'margin:0',hidden:true}),fail=m=>{err.textContent=m;err.hidden=false};
-  let busy=false;
-  const go=async plain=>{
-    if(busy)return;err.hidden=true;
-    const pass=a.value.normalize('NFC');
-    if(!plain){
+  const about=h('p',{class:'note'}),extra=h('div',{class:'stack'}),go=h('button',{class:'btn hot',onclick:()=>run()},'Exportar');
+  const draw=()=>{
+    err.hidden=true;extra.replaceChildren();
+    about.textContent={sealed:'Um arquivo criptografado com esta senha. Ela é pedida na hora de importar e não dá para recuperar.',json:'Um arquivo aberto do Fulvo. Quem abrir lê seus tokens e senhas.',insomnia:'Um YAML para abrir no Insomnia. O arquivo não é criptografado, e os testes do Fulvo não vão junto.'}[kind];
+    if(kind==='sealed')extra.append(a,b);
+    if(kind==='insomnia')extra.append(h('label',{class:'line'},h('input',{type:'checkbox',checked:keep,onchange:e=>keep=e.target.checked}),'Incluir tokens e senhas'),h('p',{class:'note'},'Sem marcar, saem em branco os campos de autenticação e as variáveis com nome de segredo. Uma senha escrita no corpo ou na URL vai junto.'));
+  };
+  const run=async()=>{
+    if(busy)return;err.hidden=true;const pass=a.value.normalize('NFC');
+    if(kind==='sealed'){
       if([...pass].length<8)return fail('Use pelo menos 8 caracteres.');
       if(pass!==b.value.normalize('NFC'))return fail('As duas senhas estão diferentes.');
     }
-    busy=true;
+    const x=exportSet(id),file=id?cleanName(x.name)||'pasta':'fulvo-export';busy=true;
     try{
-      let text=JSON.stringify({fulvo:1,items:S.items,envs:S.envs},null,2);
-      if(!plain)text=await call('seal_export',{password:pass,text});
-      if(await download(plain?'fulvo-export.json':'fulvo-export.fulvo',text)){closeDlg();toast(plain?'Exportado sem senha. O arquivo mostra seus tokens e senhas.':'Exportado e criptografado.')}
+      let text,done,ext;
+      if(kind==='insomnia'){
+        const o=toInsomnia5(id?x.items.slice(1):x.items,x.envs,{name:x.name,keep,rootToken:id?x.items[0].token:x.token,hex:hex32});
+        text=jsyaml.dump(o.doc,{lineWidth:-1,noRefs:true});ext='.insomnia.yaml';done='Exportado para o Insomnia.'+(o.hidden?` Deixei em branco ${o.hidden} ${o.hidden===1?'valor secreto':'valores secretos'}.`:'');
+      }else{
+        text=JSON.stringify({fulvo:1,items:x.items,envs:x.envs},null,2);ext='.json';done='Exportado sem senha. O arquivo mostra seus tokens e senhas.';
+        if(kind==='sealed'){text=await call('seal_export',{password:pass,text});ext='.fulvo';done='Exportado e criptografado.'}
+      }
+      if(await download(file+ext,text)){closeDlg();toast(done)}
     }catch(e){fail('Não consegui exportar: '+(e.message||e))}
     finally{busy=false}
   };
-  for(const x of[a,b])onEnter(x,()=>go(false));
-  modal('Exportar',h('p',{class:'note'},'Leva todas as pastas, requisições e ambientes, criptografados com esta senha. Ela é pedida na hora de importar e não dá para recuperar.'),a,b,err,
-    h('div',{class:'line'},h('button',{class:'btn hot',onclick:()=>go(false)},'Exportar com senha'),h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')),
-    h('p',{class:'note'},'Sem senha, quem abrir o arquivo lê seus tokens e senhas.'),
-    h('div',{class:'line'},h('button',{class:'btn',onclick:()=>go(true)},'Exportar sem senha')));
-  a.focus();
+  for(const x of[a,b])onEnter(x,run);
+  modal('Exportar',h('label',{class:'field'},'O quê',sel(id,[['','Tudo'],...dirs],v=>id=v,'O que exportar')),
+    h('label',{class:'field'},'Formato',sel(kind,[['sealed','Fulvo, com senha'],['json','Fulvo, sem senha'],['insomnia','Insomnia (YAML)']],v=>{kind=v;draw()},'Formato')),about,extra,err,
+    h('div',{class:'line'},go,h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')));
+  draw();a.focus();
 }
 
 /* ---------- importar ---------- */
@@ -765,17 +859,19 @@ function importText(text,source=''){
   if(/^curl\s/i.test(text)){const r=fromCurl(text);S.items.push(r);return{n:1,id:r.id}}
   let d;
   try{d=JSON.parse(text)}catch{
-    if(/^\s*["']?(openapi|swagger)["']?\s*:/m.test(text))try{d=jsyaml.load(text,{schema:jsyaml.CORE_SCHEMA})}catch(e){throw new Error('O YAML tem um erro: '+(e.reason||e.message)+(e.mark?` (linha ${e.mark.line+1})`:''))}
+    if(/^\s*["']?(openapi|swagger)["']?\s*:/m.test(text)||/insomnia(\.rest)?\/5/.test(text))try{d=jsyaml.load(text,{schema:jsyaml.CORE_SCHEMA})}catch(e){throw new Error('O YAML tem um erro: '+(e.reason||e.message)+(e.mark?` (linha ${e.mark.line+1})`:''))}
   }
   if(d===undefined){
-    if(/insomnia\.rest\/5/.test(text))throw new Error('Esse é o formato novo do Insomnia (YAML). Exporte como "Insomnia v4 (JSON)".');
-    throw new Error('Não reconheci o formato. Aceito cURL, OpenAPI (JSON ou YAML) e JSON do Fulvo, Insomnia v4 ou Postman v2.');
+    throw new Error('Não reconheci o formato. Aceito cURL, OpenAPI (JSON ou YAML) e arquivos do Fulvo, do Insomnia ou do Postman v2.');
   }
   const items=[],envs=[];let tip='';
   if(isOpenApi(d)){
     const x=fromOpenApi(d,{uid,newReq},source);items.push(...x.items);envs.push(...x.envs);
     tip=x.guessed?' O arquivo não diz o endereço da API: ajuste base_url em Ambientes.':'';
     if(x.blank.length)tip+=' Preencha '+x.blank.slice(0,4).join(', ')+' em Ambientes.';
+  }else if(isInsomnia5(d)){
+    const x=fromInsomnia5(d,{uid,newReq,pairs,bodyFrom});items.push(...x.items);envs.push(...x.envs);
+    if(x.notes.length)tip=' Não trouxe por completo: '+x.notes.join(', ')+'.';
   }else if(d.fulvo||d.vortice){
     const map=new Map(d.items.map(i=>[i.id,uid()]));
     for(const i of d.items)items.push(i.type==='dir'?{...i,id:map.get(i.id),parent:map.get(i.parent)||null,token:i.token&&map.has(i.token.req)?{...i.token,req:map.get(i.token.req)}:null}:{...newReq(),...i,id:map.get(i.id),parent:map.get(i.parent)||null});
@@ -809,12 +905,12 @@ function importText(text,source=''){
     }};
     walk(d.item,root,auth(d.auth)||{type:'inherit'});
     if(d.variable?.length)envs.push({id:uid(),name:d.info.name||'Postman',vars:pairs(d.variable)});
-  }else throw new Error('Não reconheci esse JSON. Aceito OpenAPI, Fulvo, Insomnia v4 ou Postman v2.');
+  }else throw new Error('Não reconheci esse JSON. Aceito OpenAPI, Fulvo, Insomnia ou Postman v2.');
   S.items.push(...items);S.envs.push(...envs);
   if(envs.length)S.env=envs[0].id;
   const reqs=items.filter(i=>i.type==='req');return{n:reqs.length,id:reqs[0]?.id,tip};
 }
-function imported(x){closeDlg();renderEnv();open(x.id||S.active);toast((x.n===1?'1 requisição importada.':x.n+' requisições importadas.')+(x.tip||''))}
+function imported(x){closeDlg();renderEnv();open(x.id||S.active);toast((x.n===0?'Ambiente importado.':x.n===1?'1 requisição importada.':x.n+' requisições importadas.')+(x.tip||''))}
 const LINK=/^(https?:\/\/\S+|(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/\S*)?)$/i;
 // Busca o OpenAPI por link. Se vier a página do Swagger, procura o documento nos endereços de costume.
 async function fetchSpec(link){
@@ -853,7 +949,7 @@ function importDlg(){
     if(SEALED.test(t))return unlockDlg(t);try{const x=importText(t,source);imported(x)}catch(e){fail(e)}};
   const go_=h('button',{class:'btn hot',onclick:()=>go(ta.value)},'Importar');
   const f=h('input',{type:'file',accept:'.fulvo,.json,.txt,.yaml,.yml',hidden:true,onchange:async()=>{if(f.files[0])go(await f.files[0].text())}});
-  modal('Importar',h('p',{class:'note'},'Cole o link do Swagger, um cURL ou o conteúdo de um arquivo. Aceito OpenAPI (JSON ou YAML), Insomnia (v4 JSON), Postman (v2) e Fulvo.'),ta,err,f,
+  modal('Importar',h('p',{class:'note'},'Cole o link do Swagger, um cURL ou o conteúdo de um arquivo. Aceito OpenAPI (JSON ou YAML), Insomnia (YAML ou JSON), Postman (v2) e Fulvo.'),ta,err,f,
     h('div',{class:'line'},go_,h('button',{class:'btn',onclick:()=>f.click()},'Escolher arquivo'),h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')));
   ta.focus();
 }
@@ -876,6 +972,7 @@ function optDlg(){
   const o=S.opt,chk=(k,t)=>h('label',{class:'line'},h('input',{type:'checkbox',checked:o[k],onchange:e=>{o[k]=e.target.checked;save()}}),t);
   modal('Opções',themeField(),h('label',{class:'field'},'Limite (s)',h('input',{type:'number',min:0,max:3600,value:o.timeout,oninput:e=>{o.timeout=Math.min(3600,Math.max(0,Number(e.target.value)||0));save()}})),
     h('p',{class:'note'},'Zero desliga o limite de tempo.'),chk('follow','Seguir redirecionamentos'),chk('tls','Validar TLS (desligue para certificado autoassinado)'),
+    h('label',{class:'line'},h('input',{type:'checkbox',checked:o.keepRes!==false,onchange:e=>{o.keepRes=e.target.checked;if(!o.keepRes){past.clear();ui.past=null;savePast();renderRes()}save()}}),'Guardar as respostas no histórico'),
     h('p',{class:'note',style:'overflow-wrap:anywhere'},(sealed?'Tudo fica neste arquivo, criptografado. A chave está no chaveiro do sistema: ':'Tudo fica neste arquivo, sem criptografia, porque o chaveiro do sistema não respondeu: ')+dataFile),
     h('div',{class:'line'},h('button',{class:'btn hot',onclick:closeDlg},'Pronto'),h('button',{class:'btn grow',onclick:async()=>{await call('clear_cookies');toast('Cookies apagados')}},'Limpar cookies'))).className='side';
 }
@@ -962,11 +1059,15 @@ addEventListener('resize',()=>S&&applyLayout());
 /* ---------- início ---------- */
 $('#env').onchange=e=>{S.env=e.target.value||null;save();preview()};
 $('#bEnv').onclick=()=>envDlg();$('#bImp').onclick=importDlg;$('#bOpt').onclick=optDlg;
-$('#bExp').onclick=exportDlg;
+$('#bExp').onclick=()=>exportDlg();
 $('#bReq').onclick=()=>create();$('#bDir').onclick=()=>createDir();$('#filter').oninput=renderTree;
 $('#tree').ondragover=e=>e.preventDefault();$('#tree').ondrop=e=>{e.preventDefault();move(e.dataTransfer.getData('text/plain'),null)};
 addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!$('#dlg').open){e.preventDefault();send()}
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='f'&&!$('#dlg').open){
+    e.preventDefault();if(ui.rtab!=='body'){ui.rtab='body';renderRes()}
+    const f=$('#find');if(f){f.focus();f.select()}
+  }
   if(e.altKey&&e.code==='KeyN'&&!$('#dlg').open){e.preventDefault();create()}
   if(e.key==='Escape')$('.menu')?.remove();
 });
@@ -976,6 +1077,7 @@ async function start(){
     const d=await call('load_data');
     dataFile=d.file;sealed=d.sealed;S=d.text?JSON.parse(d.text):seed();if(!d.text||upgrade(S))save();
     applyTheme();applyLayout();renderEnv();renderTree();renderReq();renderRes();
+    try{const t=await call('load_history');if(t)for(const[k,v]of Object.entries(JSON.parse(t)))if(!past.has(k)&&S.history.some(q=>q.id===k))past.set(k,v)}catch(e){toast('Não consegui abrir as respostas do histórico: '+(e.message||e))}
     if(!sealed)toast('Seus dados estão sem criptografia: o chaveiro do sistema não respondeu. Detalhe: '+d.why);
   }catch(e){document.querySelector('main').replaceChildren(h('div',{class:'idle',style:'grid-column:1/-1'},h('strong',{},'Não consegui abrir seus dados'),h('span',{},String(e.message||e)),h('button',{class:'btn hot',onclick:()=>location.reload()},'Tentar de novo')))}
   finally{clearTimeout(slow)}

@@ -126,6 +126,13 @@ pre{margin:0;font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywh
 div.saved{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;background:var(--deck);padding:8px 10px}
 .saved .from{color:var(--dim);font:12px var(--mono)}.saved .val{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono)}
 .said.lost{color:var(--warn)}.said.failed{color:var(--bad)}
+.find{display:flex;gap:6px;align-items:center}.find input{flex:1;min-width:0;height:32px}.find .btn{padding:0 10px}
+.find .count{color:var(--dim);font:12px var(--mono);white-space:nowrap}.find .none{color:var(--warn)}
+::highlight(achado){background:color-mix(in srgb,var(--warn) 35%,transparent)}
+::highlight(atual){background:var(--hot);color:var(--hotink)}
+.past{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--raise);border-bottom:1px solid var(--line2);flex:none}
+.past strong{display:block}.past .from{display:block;color:var(--dim);font:12px var(--mono);overflow-wrap:anywhere}
+.day{padding:10px 10px 4px;color:var(--dim);font-size:12px}.row .at{color:var(--dim);font:12px var(--mono)}
 .mk{width:16px;text-align:center;font-weight:600;flex:none}
 .check{display:grid;grid-template-columns:16px 150px minmax(0,1fr) 28px;gap:8px;align-items:start}
 .check>.mk,.check>.x{line-height:32px;height:32px}
