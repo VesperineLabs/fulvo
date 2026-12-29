@@ -151,8 +151,8 @@ function login(x,env){
   if(!logins.has(key))logins.set(key,(async()=>{
     const p=build(L,{env});
     if(p.miss.size)throw new Error(`falta valor no login "${L.name}": ${[...p.miss].join(', ')}.`);
-    const out=await transmit(uid(),p);responses.set(L.id,out);
-    const bad=capture(L,out,env);if(S.active===L.id)renderRes();
+    const out=await transmit(uid(),p);out.env=env;responses.set(L.id,out);
+    const bad=capture(L,out,env);remember(L,out,env);if(S.active===L.id)renderRes();
     if(bad)throw new Error(bad);
   })().finally(()=>logins.delete(key)));
   return logins.get(key);
@@ -170,7 +170,8 @@ function pickScope(r,path,out){
 }
 function tokenMenu(r,path,val,out,x,y){
   const d=folders(r)[0];
-  popup([d&&['Usar como token de '+scopeName(d),()=>useToken(d,r,path,out)],[d?'Usar em outra pasta...':'Usar como token...',()=>pickScope(r,path,out)],['Copiar valor',()=>copy(val)]],x,y);
+  const s=typeof val==='string';
+  popup([['Guardar em uma variável...',()=>saveVarDlg(r,'body',path,out)],s&&d&&['Usar como token de '+scopeName(d),()=>useToken(d,r,path,out)],s&&[d?'Usar como token de outra pasta...':'Usar como token...',()=>pickScope(r,path,out)],['Copiar valor',()=>copy(s?val:val.raw)]],x,y);
 }
 // Procura um campo com cara de token para oferecer o atalho.
 function findToken(o,path=[]){
@@ -193,6 +194,64 @@ function inheritPane(r){
       L&&h('button',{class:'btn',onclick:()=>open(L.id)},'Abrir login'),
       h('button',{class:'btn grow',onclick:()=>{x.token=null;save();renderTree();renderReq();renderRes()}},'Parar de usar')));
   return p;
+}
+
+/* ---------- valores guardados em variáveis ----------
+   r.save lista { id, name, from, path }: a cada resposta 2xx, o valor vai para a variável do ambiente usado no envio. */
+// Inteiros grandes demais para o JavaScript ficam como texto, para um id não ser arredondado.
+const exactJson=t=>JSON.parse(t,(k,v,c)=>typeof v==='number'&&!Number.isSafeInteger(v)&&/^-?\d+$/.test(c?.source||'')?c.source:v);
+function pluck(rule,out,json){
+  if(rule.from==='header')return out.headers.find(([k])=>k.toLowerCase()===rule.path[0].toLowerCase())?.[1];
+  const v=dig(json,rule.path);return v==null||typeof v==='object'?undefined:String(v);
+}
+function setVar(e,name,v){const x=e.vars.find(q=>q.k===name);if(x){x.v=v;x.on=true}else e.vars.push({id:uid(),k:name,v,on:true})}
+function remember(r,out,env){
+  const rules=r.save||[];delete out.saved;delete out.lost;
+  if(!rules.length||!(out.status>=200&&out.status<300))return;
+  const e=S.envs.find(x=>x.id===env);
+  if(!e){out.lost='Escolha um ambiente para guardar as variáveis desta requisição.';return}
+  let j;try{j=exactJson(out.text)}catch{}
+  const ok=[],no=[];
+  for(const x of rules){const v=pluck(x,out,j);if(v===undefined)no.push(x);else{setVar(e,x.name,v);ok.push(x.name)}}
+  if(ok.length)out.saved=`Guardei ${ok.map(n=>`{{${n}}}`).join(', ')} no ambiente "${e.name}".`;
+  if(no.length)out.lost=`Não atualizei ${no.map(x=>`{{${x.name}}}, porque a resposta veio sem "${showPath(x.path)}"`).join('; ')}.`;
+  save();preview();
+}
+const cleanName=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[^\w.-]+/g,'_');
+// Um "id" ganha o nome do que ele identifica. Se alguma rota já espera esse valor (como {{pedidos_id}}), usa o nome dela.
+function suggestName(r,path){
+  const ks=path.filter(k=>typeof k==='string'),last=ks.at(-1)||'valor',up=ks.at(-2);
+  if(!/^_?id$/i.test(last))return cleanName(last);
+  const seg=r.url.split(/[?#]/)[0].split('/').filter(x=>x&&!x.includes('{{')&&!x.includes(':')).at(-1)||'';
+  const own=up&&!/^(data|result|results|items|content)$/i.test(up)?up:'',one=n=>n.toLowerCase().replace(/e?s$/,'');
+  const used=new Set(S.items.filter(i=>i.type==='req').flatMap(i=>[...i.url.matchAll(VAR)].map(m=>m[1])));
+  for(const n of[own,seg])if(n)for(const u of used)if(/_id$/i.test(u)&&one(u.slice(0,-3))===one(cleanName(n)))return u;
+  return cleanName(own?own+'_id':last);
+}
+function saveVarDlg(r,from,path,out){
+  const inp=h('input',{value:suggestName(r,path),'aria-label':'Nome da variável',spellcheck:'false',autocomplete:'off'}),info=h('p',{class:'note'}),err=h('p',{class:'s5',style:'margin:0',hidden:true});
+  const target=()=>S.envs.find(e=>e.id===out.env)||S.envs.find(e=>e.id===S.env);
+  const show=()=>{const n=cleanName(inp.value),e=target(),old=e?.vars.some(v=>v.k===n);
+    info.textContent=`Use {{${n||'nome'}}} em qualquer campo. A cada resposta com sucesso desta requisição, ela recebe o valor novo`+(e?` no ambiente "${e.name}".`:'. Vou criar um ambiente para ela.')+(old?' Essa variável já existe e o valor dela será trocado.':'')};
+  const ok=()=>{
+    const name=cleanName(inp.value);if(!name){err.textContent='Dê um nome para a variável.';err.hidden=false;return}
+    let e=target();if(!e){e={id:uid(),name:'Local',vars:[]};S.envs.push(e)}
+    if(!S.env)S.env=e.id;out.env=e.id;
+    r.save=[...(r.save||[]).filter(x=>x.name!==name),{id:uid(),name,from,path}];
+    remember(r,out,e.id);save();closeDlg();renderEnv();badge();if(ui.tab==='save')renderPane();renderRes();
+  };
+  inp.oninput=show;onEnter(inp,ok);
+  modal('Guardar em uma variável',h('p',{class:'note'},'Valor de ',h('code',{},showPath(path)),from==='header'?', nos headers.':'.'),inp,info,err,
+    h('div',{class:'line'},h('button',{class:'btn hot',onclick:ok},'Guardar'),h('button',{class:'btn',onclick:closeDlg},'Cancelar')));
+  show();inp.select();
+}
+function savePane(r){
+  const list=r.save||[],e=S.envs.find(x=>x.id===S.env);
+  if(!list.length)return h('p',{class:'note'},'Nada guardado ainda. Envie a requisição e clique em um valor da resposta para usá-lo nas próximas.');
+  return h('div',{class:'stack'},h('p',{class:'note'},'Atualizadas a cada resposta com sucesso.'),...list.map(x=>h('div',{class:'saved'},
+    h('code',{},`{{${x.name}}}`),h('span',{class:'from'},(x.from==='header'?'header ':'')+showPath(x.path)),h('span',{class:'val'},e?.vars.find(v=>v.on&&v.k===x.name)?.v??'sem valor neste ambiente'),
+    h('button',{class:'btn',onclick:()=>copy(`{{${x.name}}}`)},'Copiar'),
+    h('button',{class:'x','aria-label':'Parar de guardar '+x.name,title:'Parar de guardar',onclick:()=>{r.save=r.save.filter(q=>q!==x);save();badge();renderPane()}},'✕'))));
 }
 
 async function transmit(id,p){
@@ -222,11 +281,12 @@ async function send(){
   }catch(e){out={error:e.message==='cancelada'?'Requisição cancelada.':'Não consegui o token: '+e.message,login:e.message!=='cancelada'&&x?.token?.req}}
   if(!out.error&&note)out.note=note;
   out.env=env;running.delete(r.id);responses.set(r.id,out);
+  remember(r,out,env);
   if(isLogin(r)){const bad=capture(r,out,env);if(bad&&out.status<300)toast('Atenção: '+bad)}
   S.history.unshift({id:uid(),at:Date.now(),status:out.status||0,ms:out.total||0,req:{...shot,id:null}});
   S.history.length=Math.min(S.history.length,60);
   save();renderSend();
-  if(S.active===r.id){renderRes();if(ui.tab==='auth')renderPane()}
+  if(S.active===r.id){renderRes();if(ui.tab==='auth'||ui.tab==='save')renderPane()}
   if(ui.side==='hist')renderTree();
 }
 function renderSend(){
@@ -382,7 +442,7 @@ function preview(){
 }
 function badge(){
   const r=cur(),n=l=>l.filter(x=>x.on&&x.k).length;
-  tabs($('#reqTabs'),[['params','Query',n(r.params)],['headers','Headers',n(r.headers)],['auth','Auth',(r.auth.type==='inherit'?scopeFor(r):r.auth.type!=='none')&&'●'],['body','Body',r.body.type!=='none'&&'●']],ui.tab,id=>{ui.tab=id;badge();renderPane()});
+  tabs($('#reqTabs'),[['params','Query',n(r.params)],['headers','Headers',n(r.headers)],['auth','Auth',(r.auth.type==='inherit'?scopeFor(r):r.auth.type!=='none')&&'●'],['body','Body',r.body.type!=='none'&&'●'],['save','Variáveis',r.save?.length]],ui.tab,id=>{ui.tab=id;badge();renderPane()});
   preview();
 }
 function renderReq(){
@@ -404,6 +464,7 @@ function renderPane(){
   const r=cur(),p=$('#pane'),t=ui.tab;p.replaceChildren();
   if(t==='params')p.append(kv(r.params,{onchange:badge}));
   if(t==='headers')p.append(kv(r.headers,{onchange:badge,kp:'header'}));
+  if(t==='save')p.append(savePane(r));
   if(t==='auth'){
     const a=r.auth;
     p.append(h('label',{class:'field'},'Tipo',sel(a.type,[['inherit','Herdar da pasta'],['none','Sem autenticação'],['bearer','Bearer token'],['basic','Basic'],['apikey','API key']],v=>{a.type=v;if(v==='apikey')a.in??='header';save();badge();renderPane()},'Tipo de autenticação')));
@@ -432,7 +493,7 @@ function phases(t){
     if(t[k]!=null){out.push([label,Math.max(0,t[k]-p),c]);p=t[k]}
   return out;
 }
-// Colore o JSON e, nos textos, guarda o caminho até o valor para o clique.
+// Colore o JSON e, nos valores, guarda o caminho até o valor para o clique.
 function colorJson(text,onpick){
   const pre=h('pre'),re=/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}[\],])/g,at=new WeakMap(),st=[];
   let i=0,m;
@@ -445,7 +506,7 @@ function colorJson(text,onpick){
     }
     const e=h('span',{class:m[1]?(m[2]?'jk':'js'):m[3]?'jb':'jn'},m[1]||m[0]);pre.append(e);
     if(m[2]){top.k=JSON.parse(m[1]);pre.append(m[2])}
-    else if(m[1]&&m[1].length>2&&st.length&&onpick){e.classList.add('tk');e.title='Clique para usar como token';at.set(e,[st.map(x=>x.k),JSON.parse(m[1])])}
+    else if(m[0]!=='null'&&m[1]!=='""'&&st.length&&onpick){e.classList.add('tk');e.title='Clique para usar este valor';at.set(e,[st.map(x=>x.k),m[1]?JSON.parse(m[1]):{raw:m[0]}])}
   }
   pre.append(text.slice(i));
   pre.addEventListener('click',ev=>{const d=at.get(ev.target);if(d&&String(getSelection())==='')onpick(d[0],d[1],ev)});
@@ -477,11 +538,11 @@ function renderRes(){
     h('div',{class:'status'},h('span',{class:'code s'+String(x.status)[0]},String(x.status)),h('span',{},x.statusText),h('span',{class:'meta'},h('span',{},ms(x.total)),h('span',{},size(x.size)))),
     h('div',{class:'traj'},h('div',{class:'track','aria-hidden':'true'},ph.map(([,n,c],i)=>h('span',{style:`flex:${Math.max(n,.01)} 1 0;background:${c};animation-delay:${i*60}ms`}))),
       h('div',{class:'legend'},ph.map(([l,n,c])=>h('span',{},h('i',{style:'background:'+c}),l,h('b',{},ms(n)))))),
-    x.note?h('p',{class:'said'},x.note):'',tb,pane);
+    x.note?h('p',{class:'said'},x.note):'',x.saved?h('p',{class:'said'},x.saved):'',x.lost?h('p',{class:'said lost'},x.lost):'',tb,pane);
   const draw=()=>{
     tabs(tb,[['body','Resposta'],['headers','Headers',x.headers.length],['cookies','Cookies',cookies.length],['trace','Enviado']],ui.rtab,id=>{ui.rtab=id;draw()});
     pane.replaceChildren();
-    if(ui.rtab==='headers')pane.append(h('div',{class:'hd'},x.headers.flatMap(([k,v])=>[h('span',{},k),h('span',{},v)])));
+    if(ui.rtab==='headers')pane.append(h('div',{class:'hd'},x.headers.flatMap(([k,v])=>[h('span',{},k),h('span',{class:'tk',title:'Clique para usar este valor',onclick:ev=>{if(String(getSelection())==='')popup([['Guardar em uma variável...',()=>saveVarDlg(r,'header',[k],x)],['Copiar valor',()=>copy(v)]],ev.clientX,ev.clientY)}},v)])));
     if(ui.rtab==='cookies')pane.append(cookies.length?h('div',{class:'stack'},cookies.map(c=>h('pre',{},c[1]))):h('p',{class:'note'},'Esta resposta não definiu cookies.'));
     if(ui.rtab==='trace')pane.append(h('div',{class:'stack'},x.hops.map(q=>h('pre',{},`${q.method} ${q.url}  →  ${q.status}`))),h('div',{class:'hd'},x.sent.flatMap(([k,v])=>[h('span',{},k),h('span',{},v)])));
     if(ui.rtab!=='body')return;
@@ -606,16 +667,22 @@ function bodyFrom(mime,text,form){
   return b;
 }
 const flat=(o,p='')=>Object.entries(o||{}).flatMap(([k,v])=>v&&typeof v==='object'&&!Array.isArray(v)?flat(v,p+k+'.'):[{k:p+k,v:typeof v==='string'?v:JSON.stringify(v),on:true}]);
-function importText(text){
+function importText(text,source=''){
   text=text.trim();
   if(/^curl\s/i.test(text)){const r=fromCurl(text);S.items.push(r);return{n:1,id:r.id}}
   let d;
   try{d=JSON.parse(text)}catch{
-    if(/insomnia\.rest\/5/.test(text))throw new Error('Esse é o formato novo do Insomnia (YAML). Exporte como "Insomnia v4 (JSON)".');
-    throw new Error('Não reconheci o formato. Aceito cURL e JSON do Fulvo, Insomnia v4 ou Postman v2.');
+    if(/^\s*["']?(openapi|swagger)["']?\s*:/m.test(text))try{d=jsyaml.load(text,{schema:jsyaml.CORE_SCHEMA})}catch(e){throw new Error('O YAML tem um erro: '+(e.reason||e.message)+(e.mark?` (linha ${e.mark.line+1})`:''))}
   }
-  const items=[],envs=[];
-  if(d.fulvo||d.vortice){
+  if(d===undefined){
+    if(/insomnia\.rest\/5/.test(text))throw new Error('Esse é o formato novo do Insomnia (YAML). Exporte como "Insomnia v4 (JSON)".');
+    throw new Error('Não reconheci o formato. Aceito cURL, OpenAPI (JSON ou YAML) e JSON do Fulvo, Insomnia v4 ou Postman v2.');
+  }
+  const items=[],envs=[];let tip='';
+  if(isOpenApi(d)){
+    const x=fromOpenApi(d,{uid,newReq},source);items.push(...x.items);envs.push(...x.envs);
+    tip=x.guessed?' O arquivo não diz o endereço da API: ajuste base_url em Ambientes.':'';
+  }else if(d.fulvo||d.vortice){
     const map=new Map(d.items.map(i=>[i.id,uid()]));
     for(const i of d.items)items.push(i.type==='dir'?{...i,id:map.get(i.id),parent:map.get(i.parent)||null,token:i.token&&map.has(i.token.req)?{...i.token,req:map.get(i.token.req)}:null}:{...newReq(),...i,id:map.get(i.id),parent:map.get(i.parent)||null});
     for(const e of d.envs||[])envs.push({...e,id:uid()});
@@ -648,16 +715,29 @@ function importText(text){
     }};
     walk(d.item,root,auth(d.auth)||{type:'inherit'});
     if(d.variable?.length)envs.push({id:uid(),name:d.info.name||'Postman',vars:pairs(d.variable)});
-  }else throw new Error('Não reconheci esse JSON. Aceito Fulvo, Insomnia v4 ou Postman v2.');
+  }else throw new Error('Não reconheci esse JSON. Aceito OpenAPI, Fulvo, Insomnia v4 ou Postman v2.');
   S.items.push(...items);S.envs.push(...envs);
   if(envs.length)S.env=envs[0].id;
-  const reqs=items.filter(i=>i.type==='req');return{n:reqs.length,id:reqs[0]?.id};
+  const reqs=items.filter(i=>i.type==='req');return{n:reqs.length,id:reqs[0]?.id,tip};
+}
+function imported(x){closeDlg();renderEnv();open(x.id||S.active);toast((x.n===1?'1 requisição importada.':x.n+' requisições importadas.')+(x.tip||''))}
+const LINK=/^(https?:\/\/\S+|(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/\S*)?)$/i;
+// Busca o OpenAPI por link. Se vier a página do Swagger, procura o documento nos endereços de costume.
+async function fetchSpec(link){
+  const get=async url=>{const o=await transmit(uid(),{method:'GET',url,headers:[['Accept','application/json, application/yaml, text/html;q=0.8, */*;q=0.5']],body:null});return{...o,url:o.hops?.at(-1)?.url||url}};
+  const looks=o=>!o.error&&o.status<300&&/["']?(openapi|swagger)["']?\s*:\s*["']?\d/.test(o.text.slice(0,20000))&&!/^\s*</.test(o.text);
+  const first=await get(/^https?:/i.test(link)?link:'http://'+link);
+  if(first.error)throw new Error('Não consegui abrir o link: '+first.error);
+  if(first.status>=300)throw new Error(`O link respondeu ${first.status}.`);
+  if(looks(first))return first;
+  if(/^\s*</.test(first.text))for(const u of specCandidates(first.url,first.text)){const o=await get(u);if(looks(o))return o}
+  throw new Error('Não achei um OpenAPI nesse link. Tente o endereço do arquivo, como /openapi.json ou /v3/api-docs.');
 }
 function unlockDlg(text){
   const p=passInput('Senha'),err=h('p',{class:'s5',style:'margin:0',hidden:true});let busy=false;
   const go=async()=>{
     if(busy)return;busy=true;err.hidden=true;
-    try{const x=importText(await call('open_export',{password:p.value.normalize('NFC'),text}));closeDlg();renderEnv();open(x.id||S.active);toast(x.n===1?'1 requisição importada':x.n+' requisições importadas')}
+    try{const x=importText(await call('open_export',{password:p.value.normalize('NFC'),text}));imported(x)}
     catch(e){err.textContent=String(e.message||e);err.hidden=false;p.select()}
     finally{busy=false}
   };
@@ -667,11 +747,21 @@ function unlockDlg(text){
   p.focus();
 }
 function importDlg(){
-  const ta=h('textarea',{placeholder:'curl https://... ou o JSON exportado','aria-label':'Conteúdo para importar'}),err=h('p',{class:'s5',style:'margin:0',hidden:true});
-  const go=t=>{if(SEALED.test(t))return unlockDlg(t);try{const x=importText(t);closeDlg();renderEnv();open(x.id||S.active);toast(x.n===1?'1 requisição importada':x.n+' requisições importadas')}catch(e){err.textContent=e.message;err.hidden=false}};
+  const ta=h('textarea',{placeholder:'http://localhost:3000/docs, curl https://... ou o conteúdo do arquivo','aria-label':'Conteúdo para importar'}),err=h('p',{class:'s5',style:'margin:0',hidden:true});
+  const fail=e=>{err.textContent=e.message||String(e);err.hidden=false};let busy=false;
+  const go=async t=>{
+    if(busy)return;err.hidden=true;let source='';
+    if(LINK.test(t.trim())){
+      busy=true;go_.textContent='Buscando...';
+      try{const o=await fetchSpec(t.trim());t=o.text;source=o.url}catch(e){return fail(e)}finally{busy=false;go_.textContent='Importar'}
+      if(!ta.isConnected||!$('#dlg').open)return;
+    }
+    if(SEALED.test(t))return unlockDlg(t);try{const x=importText(t,source);imported(x)}catch(e){fail(e)}};
+  const go_=h('button',{class:'btn hot',onclick:()=>go(ta.value)},'Importar');
   const f=h('input',{type:'file',accept:'.fulvo,.json,.txt,.yaml,.yml',hidden:true,onchange:async()=>{if(f.files[0])go(await f.files[0].text())}});
-  modal('Importar',h('p',{class:'note'},'Cole um cURL ou escolha um export do Insomnia (v4 JSON), do Postman (v2) ou do Fulvo.'),ta,err,f,
-    h('div',{class:'line'},h('button',{class:'btn hot',onclick:()=>go(ta.value)},'Importar'),h('button',{class:'btn',onclick:()=>f.click()},'Escolher arquivo'),h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')));
+  modal('Importar',h('p',{class:'note'},'Cole o link do Swagger, um cURL ou o conteúdo de um arquivo. Aceito OpenAPI (JSON ou YAML), Insomnia (v4 JSON), Postman (v2) e Fulvo.'),ta,err,f,
+    h('div',{class:'line'},go_,h('button',{class:'btn',onclick:()=>f.click()},'Escolher arquivo'),h('button',{class:'btn grow',onclick:closeDlg},'Cancelar')));
+  ta.focus();
 }
 
 /* ---------- ambientes e opções ---------- */

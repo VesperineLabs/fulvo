@@ -123,6 +123,9 @@ pre{margin:0;font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywh
 .hint{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-left:2px solid var(--ok);background:var(--deck);padding:10px 12px}
 .hint .btn{margin-left:auto}
 .said{margin:0;padding:0 16px 12px;color:var(--ok);flex:none}
+div.saved{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;background:var(--deck);padding:8px 10px}
+.saved .from{color:var(--dim);font:12px var(--mono)}.saved .val{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono)}
+.said.lost{color:var(--warn)}
 code{font:13px var(--mono);color:var(--ink)}
 .pane img{max-width:100%;align-self:flex-start}
 iframe{flex:1;border:0;background:#fff;width:100%;min-height:200px}

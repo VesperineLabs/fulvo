@@ -10,6 +10,14 @@ mas aí o arquivo mostra tokens e senhas.
 Rode o login, clique no valor do token na resposta e escolha a pasta. As requisições com "Herdar da pasta" passam a mandar o token,
 e o Fulvo refaz o login quando ele vence ou quando a API responde 401. O token fica só na memória, separado por ambiente.
 
+## Importar OpenAPI ou Swagger
+Em Importar, cole o link da página do Swagger ou do arquivo (`/openapi.json`, `/v3/api-docs`), ou escolha um arquivo JSON ou YAML.
+Cada tag vira uma pasta, cada servidor vira um ambiente com `base_url`, e `/pedidos/{id}` vira `/pedidos/{{pedidos_id}}`.
+
+## Guardar um valor da resposta
+Clique em um valor do JSON ou de um header e dê um nome. A cada resposta 2xx, a variável é atualizada no ambiente usado no envio.
+A aba Variáveis da requisição lista o que ela guarda.
+
 ## Rodar em desenvolvimento
 Precisa de Rust, Node 20+ e dos [pré-requisitos do Tauri](https://tauri.app/start/prerequisites/).
 
@@ -26,6 +34,8 @@ O workflow `.github/workflows/build.yml` gera os três no GitHub: aba Actions, "
 
 ## Onde fica cada coisa
 - `ui/`: interface (HTML, CSS e JS puros)
+- `ui/openapi.js`: conversão de OpenAPI e Swagger, testada com `npm test`
+- `ui/js-yaml.min.js`: leitor de YAML ([js-yaml](https://github.com/nodeca/js-yaml), licença MIT)
 - `src-tauri/src/client.rs`: envio de requisições, cookies, redirecionamentos e tempos
 - `src-tauri/src/echo.rs`: alvo de teste em `localhost:4870/echo`
 - `src-tauri/src/vault.rs`: criptografia do arquivo de dados (chave no chaveiro) e da exportação (senha)
