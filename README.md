@@ -90,8 +90,9 @@ Para não mexer nos seus dados durante o desenvolvimento, aponte `FULVO_DATA` pa
 
 ### Lançar uma versão
 1. Atualize a versão em `package.json`, `src-tauri/Cargo.toml` e `src-tauri/tauri.conf.json`.
-2. Escreva o texto em `docs/releases/vX.Y.Z.md`.
-3. Com tudo na `main`, crie e envie a tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+2. Se as bibliotecas em Rust mudaram, atualize os avisos de licença: instale o `cargo-about` com `cargo install cargo-about --locked --features cli` e rode `npm run avisos`.
+3. Escreva o texto em `docs/releases/vX.Y.Z.md`.
+4. Com tudo na `main`, crie e envie a tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. Também dá para criar pelo site, em Releases, "Draft a new release": o texto pode ficar em branco.
 
 O workflow [`build.yml`](.github/workflows/build.yml) gera o RPM, o DEB e o AppImage e publica a release com esse texto. Para só gerar os pacotes, sem publicar, use "Run workflow" na aba Actions.
 
@@ -101,4 +102,4 @@ Achou um problema ou tem uma ideia? [Abra uma issue](https://github.com/Vesperin
 
 ## Licença
 
-[MIT](LICENSE), da Vespérine Labs. O Fulvo inclui o [js-yaml](https://github.com/nodeca/js-yaml), também sob licença MIT: o aviso está em [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+[MIT](LICENSE), da Vespérine Labs. O Fulvo inclui o [js-yaml](https://github.com/nodeca/js-yaml), também sob licença MIT: o aviso está em [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). As bibliotecas em Rust e as licenças delas estão em [THIRD-PARTY-RUST.txt](THIRD-PARTY-RUST.txt).

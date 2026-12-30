@@ -3,6 +3,6 @@
   "private": true,
   "version": "0.6.0",
   "license": "MIT",
-  "scripts": { "dev": "tauri dev", "build": "tauri build", "tauri": "tauri", "test": "node --test tests/*.test.js" },
+  "scripts": { "dev": "tauri dev", "build": "tauri build", "tauri": "tauri", "test": "node --test tests/*.test.js", "avisos": "cd src-tauri && cargo about generate --locked about.hbs | sed -E 's/ <[^<> ]+@[^<> ]+>//g' > ../THIRD-PARTY-RUST.txt" },
   "devDependencies": { "@tauri-apps/cli": "^2.11.0" }
 }

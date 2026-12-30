@@ -1,0 +1,16 @@
+O Fulvo inclui as bibliotecas em Rust abaixo, cada uma sob a própria licença.
+Onde o texto da licença não traz o nome do autor, valem os autores listados em "Usada por".
+O código-fonte de cada uma está em https://crates.io/crates/NOME/VERSÃO.
+
+{{#each licenses}}
+------------------------------------------------------------------------
+{{{name}}}
+Usada por:
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}{{#if crate.authors}}, de {{#each crate.authors}}{{{this}}}{{#unless @last}}, {{/unless}}{{/each}}{{/if}}
+{{/each}}
+------------------------------------------------------------------------
+
+{{{text}}}
+
+{{/each}}

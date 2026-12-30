@@ -64,7 +64,8 @@
         ],
         "files": {
           "/usr/share/doc/fulvo/LICENSE": "../LICENSE",
-          "/usr/share/doc/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt"
+          "/usr/share/doc/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt",
+          "/usr/share/doc/fulvo/THIRD-PARTY-RUST.txt": "../THIRD-PARTY-RUST.txt"
         }
       },
       "rpm": {
@@ -79,13 +80,15 @@
         ],
         "files": {
           "/usr/share/licenses/fulvo/LICENSE": "../LICENSE",
-          "/usr/share/licenses/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt"
+          "/usr/share/licenses/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt",
+          "/usr/share/licenses/fulvo/THIRD-PARTY-RUST.txt": "../THIRD-PARTY-RUST.txt"
         }
       },
       "appimage": {
         "files": {
           "/usr/share/doc/fulvo/LICENSE": "../LICENSE",
-          "/usr/share/doc/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt"
+          "/usr/share/doc/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt",
+          "/usr/share/doc/fulvo/THIRD-PARTY-RUST.txt": "../THIRD-PARTY-RUST.txt"
         }
       }
     },

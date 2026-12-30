@@ -57,8 +57,9 @@ jobs:
         run: |
           notas="docs/releases/$GITHUB_REF_NAME.md"
           if [ -f "$notas" ]; then texto=(--notes-file "$notas"); else texto=(--generate-notes); fi
-          # Se a release já existe (execução repetida ou criada à mão), só troca os arquivos.
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          # A release já existe se foi criada pelo site ou se a execução foi repetida: troca os arquivos e só escreve o texto se ele estiver em branco.
+          if atual=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body 2>/dev/null); then
+            if [ -z "$atual" ] && [ -f "$notas" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "$notas"; fi
             gh release upload "$GITHUB_REF_NAME" pacotes/* --clobber
           else
             gh release create "$GITHUB_REF_NAME" pacotes/* --verify-tag --title "Fulvo ${GITHUB_REF_NAME#v}" "${texto[@]}"
