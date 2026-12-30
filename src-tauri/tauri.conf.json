@@ -40,7 +40,12 @@
       "app"
     ],
     "category": "DeveloperTool",
+    "publisher": "Vespérine Labs",
+    "homepage": "https://github.com/VesperineLabs/fulvo",
+    "copyright": "Copyright (c) 2026 Vespérine Labs",
+    "license": "MIT",
     "shortDescription": "Cliente de API local, sem login",
+    "longDescription": "Cliente de API para desktop. Sem login e sem conta: as requisições, os ambientes e o histórico ficam só no computador, criptografados com uma chave guardada no chaveiro do sistema.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -56,7 +61,11 @@
         ],
         "replaces": [
           "vortice"
-        ]
+        ],
+        "files": {
+          "/usr/share/doc/fulvo/LICENSE": "../LICENSE",
+          "/usr/share/doc/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt"
+        }
       },
       "rpm": {
         "desktopTemplate": "fulvo.desktop",
@@ -67,7 +76,17 @@
         ],
         "obsoletes": [
           "vortice"
-        ]
+        ],
+        "files": {
+          "/usr/share/licenses/fulvo/LICENSE": "../LICENSE",
+          "/usr/share/licenses/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/share/doc/fulvo/LICENSE": "../LICENSE",
+          "/usr/share/doc/fulvo/THIRD-PARTY-NOTICES.txt": "../THIRD-PARTY-NOTICES.txt"
+        }
       }
     },
     "windows": {

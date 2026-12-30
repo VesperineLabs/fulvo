@@ -271,7 +271,7 @@ async fn run(p: Payload, jar: &Jar) -> Result<Value, Fail> {
         headers.remove(header::TRANSFER_ENCODING);
         body = Some(buf);
     }
-    for (k, v) in [(header::USER_AGENT, "Fulvo/0.4"), (header::ACCEPT, "*/*"), (header::ACCEPT_ENCODING, "gzip, deflate, br")] {
+    for (k, v) in [(header::USER_AGENT, concat!("Fulvo/", env!("CARGO_PKG_VERSION"))), (header::ACCEPT, "*/*"), (header::ACCEPT_ENCODING, "gzip, deflate, br")] {
         headers.entry(k).or_insert(HeaderValue::from_static(v));
     }
     headers.insert(header::CONNECTION, HeaderValue::from_static("close"));

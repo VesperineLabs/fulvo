@@ -3,6 +3,8 @@ name = "fulvo"
 version = "0.6.0"
 description = "Cliente de API local, sem login"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/VesperineLabs/fulvo"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
