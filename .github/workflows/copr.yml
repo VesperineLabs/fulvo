@@ -9,8 +9,12 @@ permissions:
   contents: read
 jobs:
   testar:
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: [44, 45]
     runs-on: ubuntu-latest
-    container: fedora:latest
+    container: fedora:${{ matrix.fedora }}
     timeout-minutes: 60
     steps:
       - run: cat /etc/fedora-release && dnf -y install git-core make 'dnf-command(builddep)' rpm-build xorg-x11-server-Xvfb dbus-daemon xdotool
@@ -24,6 +28,7 @@ jobs:
         run: |
           curl -fsSLO https://github.com/VesperineLabs/fulvo/releases/download/v0.6.0/Fulvo-0.6.0-1.x86_64.rpm
           dnf -y install ./Fulvo-0.6.0-1.x86_64.rpm
+          echo "RPM da release, bibliotecas que faltam:"; ldd /usr/bin/fulvo | grep 'not found' || echo nenhuma
           dnf -y install /tmp/rpm/RPMS/x86_64/fulvo-*.rpm
           rpm -q fulvo; rpm -ql fulvo; rpm -qR fulvo; rpm -V fulvo
       - name: Abrir
