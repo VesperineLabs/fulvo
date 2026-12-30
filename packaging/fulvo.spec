@@ -9,13 +9,13 @@ Summary:        Cliente de API local, sem login
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib
 URL:            https://github.com/VesperineLabs/fulvo
 Source0:        fulvo-%{version}.tar.gz
-Source1:        fulvo-%{version}-vendor.tar.zst
+Source1:        fulvo-%{version}-vendor.tar.xz
 
 BuildRequires:  cargo
 BuildRequires:  desktop-file-utils
 BuildRequires:  gcc
 BuildRequires:  rust
-BuildRequires:  zstd
+BuildRequires:  xz
 BuildRequires:  pkgconfig(dbus-1)
 BuildRequires:  pkgconfig(gtk+-3.0)
 BuildRequires:  pkgconfig(openssl)
