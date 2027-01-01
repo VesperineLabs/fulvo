@@ -1,11 +1,16 @@
 [package]
 name = "fulvo"
-version = "0.6.0"
+version = "0.6.1"
 description = "Cliente de API local, sem login"
 edition = "2021"
 publish = false
 license = "MIT"
 repository = "https://github.com/VesperineLabs/fulvo"
+
+[features]
+# Leva o OpenSSL dentro do programa, para o mesmo pacote abrir em distribuições com versões diferentes dele.
+# Usado nos pacotes da release. O do COPR é compilado para cada Fedora e usa o OpenSSL do sistema.
+openssl-embutido = ["native-tls/vendored"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

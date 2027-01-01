@@ -3,7 +3,7 @@
 %global debug_package %{nil}
 
 Name:           fulvo
-Version:        0.6.0
+Version:        0.6.1
 Release:        1%{?dist}
 Summary:        Cliente de API local, sem login
 License:        MIT AND Apache-2.0 AND BSD-3-Clause AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib

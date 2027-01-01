@@ -17,7 +17,7 @@ jobs:
     container: fedora:${{ matrix.fedora }}
     timeout-minutes: 60
     steps:
-      - run: cat /etc/fedora-release && dnf -y install git-core make 'dnf-command(builddep)' rpm-build xorg-x11-server-Xvfb dbus-daemon xdotool
+      - run: cat /etc/fedora-release && dnf -y install git-core make 'dnf-command(builddep)' rpm-build xorg-x11-server-Xvfb dbus-daemon xdotool python3
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: Montar o pacote-fonte, como o COPR faz
@@ -31,12 +31,5 @@ jobs:
           echo "RPM da release, bibliotecas que faltam:"; ldd /usr/bin/fulvo | grep 'not found' || echo nenhuma
           dnf -y install /tmp/rpm/RPMS/x86_64/fulvo-*.rpm
           rpm -q fulvo; rpm -ql fulvo; rpm -qR fulvo; rpm -V fulvo
-      - name: Abrir
-        run: |
-          cat > /tmp/abrir.sh <<'S'
-          export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
-          fulvo & P=$!
-          for i in $(seq 30); do curl -fs localhost:4870/echo && xdotool search --name '^Fulvo$' && test -s ~/.fulvo/dados.json && { kill $P; exit 0; }; sleep 1; done
-          echo "::error::O Fulvo não abriu."; exit 1
-          S
-          xvfb-run -a dbus-run-session -- bash /tmp/abrir.sh
+      - name: Abrir e enviar uma requisição HTTPS
+        run: xvfb-run -a dbus-run-session -- bash packaging/testar.sh https://github.com/robots.txt fulvo

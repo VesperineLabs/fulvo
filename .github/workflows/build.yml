@@ -34,7 +34,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev patchelf
       - run: npm ci
       - run: npm test
-      - run: npx tauri build --bundles rpm,deb,appimage
+      - run: npx tauri build --features openssl-embutido --bundles rpm,deb,appimage
       - name: Juntar os pacotes
         run: |
           mkdir pacotes
@@ -46,9 +46,40 @@ jobs:
           path: pacotes/
           if-no-files-found: error
 
+  # Instala e usa os pacotes em distribuições de verdade: o que compila no Ubuntu pode não abrir nas outras.
+  testar:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { imagem: "fedora:44", instalar: "dnf -y install xorg-x11-server-Xvfb dbus-daemon xdotool python3 git-core findutils", pacote: "dnf -y install ./pacotes/*.rpm" }
+          - { imagem: "fedora:45", instalar: "dnf -y install xorg-x11-server-Xvfb dbus-daemon xdotool python3 git-core findutils", pacote: "dnf -y install ./pacotes/*.rpm" }
+          - { imagem: "ubuntu:22.04", instalar: "apt-get update && apt-get install -y xvfb xauth dbus xdotool python3 git ca-certificates", pacote: "apt-get install -y ./pacotes/*.deb" }
+          - { imagem: "debian:12", instalar: "apt-get update && apt-get install -y xvfb xauth dbus xdotool python3 git ca-certificates", pacote: "apt-get install -y ./pacotes/*.deb" }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.imagem }}
+    timeout-minutes: 20
+    steps:
+      - run: ${{ matrix.instalar }}
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: fulvo-linux
+          path: pacotes
+      - name: Instalar o pacote
+        run: ${{ matrix.pacote }}
+      - name: Abrir e enviar uma requisição HTTPS
+        run: xvfb-run -a dbus-run-session -- bash packaging/testar.sh https://github.com/robots.txt fulvo
+      - name: O mesmo com o AppImage
+        env: { APPIMAGE_EXTRACT_AND_RUN: 1 }
+        run: |
+          chmod +x pacotes/*.AppImage
+          xvfb-run -a dbus-run-session -- bash packaging/testar.sh https://github.com/robots.txt ./pacotes/*.AppImage
+
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, testar]
     runs-on: ubuntu-latest
     permissions:
       contents: write
