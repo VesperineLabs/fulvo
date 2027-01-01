@@ -103,12 +103,14 @@ jobs:
             gh release create "$GITHUB_REF_NAME" pacotes/* --verify-tag --title "Fulvo ${GITHUB_REF_NAME#v}" "${texto[@]}"
           fi
       - name: Avisar o COPR para compilar a versão nova
-        # O endereço fica no segredo COPR_WEBHOOK: no COPR, em Settings, Integrations, "Custom webhook", sem o nome do pacote no fim.
+        # O endereço fica no segredo COPR_WEBHOOK: no COPR, em Settings, Integrations, "Custom webhook" (o que tem /webhooks/custom/, não o custom-dir).
         # Se falhar, a release continua valendo: dá para compilar à mão no COPR, em Packages, "Rebuild".
         continue-on-error: true
         env:
           COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
         run: |
           if [ -z "$COPR_WEBHOOK" ]; then echo "::warning::Sem o segredo COPR_WEBHOOK: o COPR não foi avisado."; exit 0; fi
-          base="${COPR_WEBHOOK%%<*}"
-          curl -fsS --retry 3 -X POST "${base%/}/fulvo/"
+          # Aproveita só o começo do endereço, com ou sem o <PACKAGE_NAME> que o COPR mostra no fim.
+          base=$(grep -oE 'https://[^/]+/webhooks/custom/[0-9]+/[^/<{ ]+' <<<"$COPR_WEBHOOK" | head -1) || true
+          if [ -z "$base" ]; then echo "::error::O segredo COPR_WEBHOOK não parece o endereço do Custom webhook do COPR (o que tem /webhooks/custom/)."; exit 1; fi
+          curl -fsS --retry 3 -X POST "$base/fulvo/"
