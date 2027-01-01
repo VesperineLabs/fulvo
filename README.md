@@ -15,11 +15,14 @@ O Fulvo tem versão só para Linux (x86_64) por enquanto, e a interface é em po
 
 ## Instalar
 
-Baixe o pacote da sua distribuição na [página da última versão](https://github.com/VesperineLabs/fulvo/releases/latest) e rode o comando na pasta do download.
+**Fedora 44 e 45**
 
-**Fedora**
+    sudo dnf copr enable vesperinelabs/fulvo
+    sudo dnf install fulvo
 
-    sudo dnf install ./Fulvo-*.x86_64.rpm
+As versões novas chegam junto com as atualizações do sistema, no `dnf upgrade`. O pacote vem do [COPR](https://copr.fedorainfracloud.org/coprs/vesperinelabs/fulvo/), o serviço do Fedora para projetos da comunidade.
+
+Para as outras distribuições, baixe o pacote na [página da última versão](https://github.com/VesperineLabs/fulvo/releases/latest) e rode o comando na pasta do download. Lá também há um RPM, para quem prefere não usar o COPR.
 
 **Ubuntu 22.04 ou mais novo, Debian 12 ou mais novo**
 
@@ -30,7 +33,7 @@ Baixe o pacote da sua distribuição na [página da última versão](https://git
     chmod +x Fulvo_*_amd64.AppImage
     ./Fulvo_*_amd64.AppImage
 
-O Fulvo não se atualiza sozinho: para trocar de versão, baixe e instale o pacote novo.
+Fora do COPR, o Fulvo não se atualiza sozinho: para trocar de versão, baixe e instale o pacote novo.
 
 ## Primeiros passos
 
@@ -94,7 +97,7 @@ Para não mexer nos seus dados durante o desenvolvimento, aponte `FULVO_DATA` pa
 3. Escreva o texto em `docs/releases/vX.Y.Z.md`.
 4. Com tudo na `main`, crie e envie a tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. Também dá para criar pelo site, em Releases, "Draft a new release": o texto pode ficar em branco.
 
-O workflow [`build.yml`](.github/workflows/build.yml) gera o RPM, o DEB e o AppImage e publica a release com esse texto. Para só gerar os pacotes, sem publicar, use "Run workflow" na aba Actions.
+O workflow [`build.yml`](.github/workflows/build.yml) gera o RPM, o DEB e o AppImage, testa a instalação em Fedora, Ubuntu e Debian, publica a release com esse texto e avisa o COPR, que compila o pacote do Fedora com a receita de `packaging/`. Para só gerar os pacotes, sem publicar, use "Run workflow" na aba Actions.
 
 ## Ajudar
 
